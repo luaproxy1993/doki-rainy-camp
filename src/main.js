@@ -12,7 +12,7 @@ const wrap = document.getElementById('canvas-wrap');
 const bubbleLayer = document.getElementById('bubble-layer');
 const vantageLabel = document.getElementById('vantage-label');
 const cameraBar = document.getElementById('camera-bar');
-const rosterBar = document.getElementById('roster-bar');
+const hudDock = document.getElementById('hud-dock');
 const btnGather = document.getElementById('btn-gather');
 const gatherLabel = document.getElementById('gather-label');
 const btnAudio = document.getElementById('btn-audio');
@@ -186,7 +186,6 @@ function renderCameraBar() {
         const { camPos, target } = getFollowCameraVectors(focusedOcId);
         ocSystem.setFocused(focusedOcId);
         flyToVantage('follow', camPos, target);
-        renderRoster();
       } else {
         flyToVantage(v.id);
       }
@@ -195,27 +194,17 @@ function renderCameraBar() {
   });
 }
 
-function renderRoster() {
-  rosterBar.innerHTML = '';
-  ['zhou', 'linxi', 'ache', 'xiaoman'].forEach((id) => {
-    const p = OC_PROFILES[id];
-    const chip = document.createElement('button');
-    chip.className = 'roster-chip' + (id === focusedOcId && activeVantageId === 'follow' ? ' is-focused' : '');
-    chip.innerHTML = `<span class="roster-dot" style="background:${p.accent}"></span><span>${p.name}</span><span class="roster-loc" data-loc="${id}">${ocSystem.getOcLocationLabel(id)}</span>`;
-    chip.addEventListener('click', () => focusAndChatOc(id));
-    rosterBar.appendChild(chip);
-  });
+function updateHudLayout() {
+  const r = hudDock.getBoundingClientRect();
+  const root = document.documentElement.style;
+  root.setProperty('--hud-offset', Math.ceil(window.innerHeight - r.top) + 'px');
+  root.setProperty('--hud-right', Math.max(10, Math.round(window.innerWidth - r.right)) + 'px');
 }
-
-function updateRosterLocations() {
-  ['zhou', 'linxi', 'ache', 'xiaoman'].forEach((id) => {
-    const el = rosterBar.querySelector(`[data-loc="${id}"]`);
-    if (el) el.textContent = ocSystem.getOcLocationLabel(id);
-  });
-}
+updateHudLayout();
+if ('ResizeObserver' in window) new ResizeObserver(updateHudLayout).observe(hudDock);
+window.addEventListener('resize', updateHudLayout);
 
 renderCameraBar();
-renderRoster();
 
 // ==================== Real AI Character Chat Drawer ====================
 const XHS_PERSONAS = {
@@ -291,7 +280,7 @@ function openChatDrawer(ocId) {
 
   chatDrawer.classList.remove('hidden');
   audioPanel.classList.add('hidden');
-  btnAudio.classList.remove('is-active');
+  syncAudioPlaybackUi();
 }
 
 function renderChatLog(ocId) {
@@ -343,7 +332,6 @@ function focusAndChatOc(ocId) {
   const { camPos, target } = getFollowCameraVectors(ocId);
   flyToVantage('follow', camPos, target);
   openChatDrawer(ocId);
-  renderRoster();
 }
 
 chatForm.addEventListener('submit', (e) => {
@@ -371,10 +359,49 @@ btnGather.addEventListener('click', () => {
 // ==================== Audio Engine & OPTIONS 8-Step Volume Bars ====================
 const audio = new CampAudioEngine();
 
-function syncAudioUi() {
+function syncAudioPlaybackUi() {
+  const audible = audio.isAudible;
+  const active = audio.enabled && (audio.isPlaying || audible);
   trackNameEl.textContent = audio.getTrackName();
-  btnPlayToggle.textContent = audio.isPlaying ? 'PAUSE' : 'PLAY';
-  btnAudio.classList.toggle('is-active', !audioPanel.classList.contains('hidden'));
+  btnPlayToggle.textContent = active ? 'PAUSE' : 'PLAY';
+  btnAudio.classList.toggle('is-active', audible);
+  btnAudio.setAttribute('aria-expanded', String(!audioPanel.classList.contains('hidden')));
+  btnAudio.dataset.audioState = audible ? 'playing' : audio.userPaused ? 'paused' : 'waiting';
+  btnAudio.title = audible ? '雨夜音景与 Lofi：播放中' :
+    audio.userPaused ? '雨夜音景与 Lofi：已暂停' : '雨夜音景与 Lofi：点击或滑动屏幕开启声音';
+  if (audio.isFullyPlaying) removeUnlockListeners();
+  else if (audio.enabled && audioListenersReady) addUnlockListeners();
+}
+
+let audioListenersReady = false;
+let unlockListening = false;
+const unlockEvents = ['touchstart', 'touchend', 'pointerdown', 'mousedown', 'click', 'keydown'];
+const unlockOptions = { capture: true, passive: true };
+
+function onAudioGesture(e) {
+  if (!audio.enabled || audio.userPaused) return;
+  if (audio.isFullyPlaying) {
+    removeUnlockListeners();
+    return;
+  }
+  // Let the explicit playback toggle control its own action.
+  if (e.target && btnPlayToggle.contains(e.target)) return;
+  audio.unlock();
+}
+
+function addUnlockListeners() {
+  if (unlockListening) return;
+  unlockListening = true;
+  for (const ev of unlockEvents) window.addEventListener(ev, onAudioGesture, unlockOptions);
+}
+
+function removeUnlockListeners() {
+  if (!unlockListening) return;
+  unlockListening = false;
+  for (const ev of unlockEvents) window.removeEventListener(ev, onAudioGesture, unlockOptions);
+}
+function syncAudioUi() {
+  syncAudioPlaybackUi();
   document.querySelectorAll('.vol-group').forEach((grp) => {
     const ch = grp.getAttribute('data-channel');
     const val = audio.levels[ch];
@@ -407,7 +434,9 @@ closeAudio.addEventListener('click', () => {
   syncAudioUi();
 });
 btnPlayToggle.addEventListener('click', async () => {
-  await audio.toggle();
+  const pending = audio.toggle();
+  syncAudioUi();
+  await pending;
   syncAudioUi();
 });
 btnNextTrack.addEventListener('click', () => {
@@ -419,16 +448,22 @@ btnPrevTrack.addEventListener('click', () => {
   syncAudioUi();
 });
 
-// Seamless autoplay / first-pointer unlock
-audio.start().then(syncAudioUi);
-const unlockOnce = () => {
-  if (!audio.isPlaying && !audio.userPaused) {
-    audio.start().then(syncAudioUi);
+// Default playback on load, with persistent gesture unlocking if autoplay is blocked.
+let lastAudioUiKey = '';
+audio.onChange = () => {
+  if (audio.isFullyPlaying) removeUnlockListeners();
+  else if (audio.enabled && audioListenersReady) addUnlockListeners();
+  const key = [audio.enabled, audio.isPlaying, audio.isAudible, audio.userPaused, audio.trackIndex,
+    audioPanel.classList.contains('hidden')].join('|');
+  if (key !== lastAudioUiKey) {
+    lastAudioUiKey = key;
+    syncAudioPlaybackUi();
   }
-  window.removeEventListener('pointerdown', unlockOnce);
 };
-window.addEventListener('pointerdown', unlockOnce);
-
+syncAudioUi();
+audioListenersReady = true;
+addUnlockListeners();
+audio.start().then(syncAudioPlaybackUi);
 // ==================== Touch & Mouse Drag-to-Orbit + Raycast OC Tap ====================
 const raycaster = new THREE.Raycaster();
 const pointerNdc = new THREE.Vector2();
@@ -504,7 +539,6 @@ renderer.domElement.addEventListener('pointercancel', (e) => finishPointer(e, fa
 
 // ==================== Main Animation Loop ====================
 const clock = new THREE.Clock();
-let locUpdateAccum = 0;
 
 function animate() {
   requestAnimationFrame(animate);
@@ -557,11 +591,6 @@ function animate() {
   camera.position.y += Math.cos(elapsed * 0.55) * 0.02;
   camera.lookAt(camCurrentTarget);
 
-  locUpdateAccum += dt;
-  if (locUpdateAccum > 0.6) {
-    locUpdateAccum = 0;
-    updateRosterLocations();
-  }
 
   renderer.render(scene, camera);
 }
@@ -596,6 +625,28 @@ window.__campDebug = {
   },
   focusAndChatOc,
   sendPlayerChat,
+  audioEngine: audio,
+  getAudioState: () => ({
+    enabled: audio.enabled,
+    userPaused: audio.userPaused,
+    context: audio.ctx ? audio.ctx.state : null,
+    paused: audio.audioEl.paused,
+    muted: audio.audioEl.muted,
+    volume: audio.audioEl.volume,
+    currentTime: Number(audio.audioEl.currentTime.toFixed(3)),
+    musicPlaying: audio.musicPlaying,
+    audible: audio.isAudible,
+    rainGain: audio.rainGain ? audio.rainGain.gain.value : 0,
+    fireGain: audio.fireGain ? audio.fireGain.gain.value : 0,
+    highlighted: btnAudio.classList.contains('is-active'),
+    unlockListening,
+  }),
+  getOcScreenPoints: () => ocSystem.pickMeshes.filter(m => m.userData.ocId && m.userData.ocId !== 'cat').map(m => {
+    m.updateWorldMatrix(true, false);
+    const box = new THREE.Box3().setFromObject(m);
+    const center = box.getCenter(new THREE.Vector3()).project(camera);
+    return { id: m.userData.ocId, x: (center.x * 0.5 + 0.5) * innerWidth, y: (-center.y * 0.5 + 0.5) * innerHeight };
+  }),
   getCameraInfo: () => ({
     activeVantageId,
     pos: { x: Number(camera.position.x.toFixed(3)), y: Number(camera.position.y.toFixed(3)), z: Number(camera.position.z.toFixed(3)) },

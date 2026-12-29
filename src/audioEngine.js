@@ -10,8 +10,12 @@ export class CampAudioEngine {
   constructor() {
     this.trackIndex = 0;
     this.levels = { music: 5, fire: 6, rain: 5 }; // 0..8
+    this.enabled = true;
     this.isPlaying = false;
     this.userPaused = false;
+    this.mediaPlaying = false;
+    this.playSequence = 0;
+    this.onChange = null;
     this.ctx = null;
     this.fireGain = null;
     this.rainGain = null;
@@ -19,12 +23,33 @@ export class CampAudioEngine {
 
     this.audioEl = new Audio();
     this.audioEl.preload = 'auto';
+    this.audioEl.autoplay = true;
+    this.audioEl.muted = false;
+    this.audioEl.setAttribute('playsinline', '');
     this.audioEl.loop = false;
     this.audioEl.src = TRACKS[0].file;
     this.audioEl.volume = (this.levels.music / 8) * 0.55;
     this.audioEl.addEventListener('ended', () => {
-      this.nextTrack(true);
+      if (this.enabled) this.nextTrack(true);
     });
+    this.audioEl.addEventListener('playing', () => {
+      if (!this.enabled) {
+        this.audioEl.pause();
+        return;
+      }
+      this.isPlaying = true;
+      this.mediaPlaying = true;
+      this.applyLevels();
+      this.notify();
+    });
+    for (const ev of ['pause', 'waiting', 'emptied', 'error']) {
+      this.audioEl.addEventListener(ev, () => {
+        if (ev === 'pause' && !this.audioEl.paused) return;
+        this.mediaPlaying = false;
+        if (ev === 'pause' && this.audioEl.paused) this.isPlaying = false;
+        this.notify();
+      });
+    }
   }
 
   getTrackName() {
@@ -33,12 +58,26 @@ export class CampAudioEngine {
 
   ensureContext() {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+      if (this.enabled && this.ctx.state !== 'closed') {
+        try {
+          const resumed = this.ctx.resume();
+          if (resumed) resumed.then(() => this.notify()).catch(() => {});
+        } catch {}
+      }
       return;
     }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
-    this.ctx = new AC();
+    try {
+      this.ctx = new AC();
+    } catch {
+      return;
+    }
+    this.ctx.onstatechange = () => this.notify();
+    try {
+      const resumed = this.ctx.resume();
+      if (resumed) resumed.then(() => this.notify()).catch(() => {});
+    } catch {}
 
     // 1) Pine Rain & Soft Wind: filtered brown-ish noise buffer
     const len = this.ctx.sampleRate * 3;
@@ -98,7 +137,7 @@ export class CampAudioEngine {
   startCrackles() {
     if (this.crackleTimer) return;
     const schedule = () => {
-      if (!this.ctx || !this.isPlaying || this.levels.fire <= 0) {
+      if (!this.ctx || !this.enabled || this.ctx.state !== 'running' || this.levels.fire <= 0) {
         this.crackleTimer = setTimeout(schedule, 400);
         return;
       }
@@ -131,30 +170,94 @@ export class CampAudioEngine {
     schedule();
   }
 
+  notify() {
+    if (this.onChange) this.onChange();
+  }
+
+  get musicPlaying() {
+    return this.enabled && this.mediaPlaying && !this.audioEl.paused && !this.audioEl.ended;
+  }
+
+  get ambientAudible() {
+    return this.enabled && !!this.ctx && this.ctx.state === 'running' &&
+      (!!this.fireGain && this.fireGain.gain.value > 0 || !!this.rainGain && this.rainGain.gain.value > 0);
+  }
+
+  get isAudible() {
+    if (!this.enabled) return false;
+    const music = this.musicPlaying && !this.audioEl.muted && this.audioEl.volume > 0 &&
+      (this.levels.music > 0);
+    return music || this.ambientAudible;
+  }
+
+  get isFullyPlaying() {
+    return this.enabled && (!this.ctx ? !(window.AudioContext || window.webkitAudioContext) : this.ctx.state === 'running') &&
+      this.musicPlaying;
+  }
+
   async start() {
+    this.enabled = true;
     this.userPaused = false;
+    return this.unlock();
+  }
+
+  // Called directly inside the user gesture: all audio activation happens before any await.
+  async unlock() {
+    if (!this.enabled || this.userPaused) return false;
+
+    const sequence = ++this.playSequence;
+    this.isPlaying = true;
     this.ensureContext();
+    this.applyLevels();
+    this.startCracklesIfNeeded();
+
+    let played;
     try {
-      await this.audioEl.play();
-      this.isPlaying = true;
+      played = this.audioEl.play();
+    } catch (err) {
+      played = Promise.reject(err);
+    }
+
+    try {
+      await played;
+      if (!this.enabled) {
+        this.audioEl.pause();
+        return false;
+      }
+      this.isPlaying = !this.audioEl.paused;
+      if (!this.audioEl.paused && this.audioEl.readyState >= 3) this.mediaPlaying = true;
       this.applyLevels();
-      return true;
-    } catch {
-      this.isPlaying = false;
+      this.notify();
+      return this.isPlaying;
+    } catch (err) {
+      if (sequence === this.playSequence) {
+        this.isPlaying = this.enabled && !this.audioEl.paused;
+        this.applyLevels();
+        this.notify();
+      }
       return false;
     }
   }
 
+  startCracklesIfNeeded() {
+    if (this.ctx) this.startCrackles();
+  }
+
   pause() {
+    this.enabled = false;
     this.userPaused = true;
     this.isPlaying = false;
+    this.mediaPlaying = false;
+    this.playSequence++;
+    this.audioEl.autoplay = false;
     this.audioEl.pause();
-    if (this.fireGain) this.fireGain.gain.value = 0;
-    if (this.rainGain) this.rainGain.gain.value = 0;
+    this.applyLevels();
+    if (this.ctx && this.ctx.state === 'running') this.ctx.suspend().catch(() => {});
+    this.notify();
   }
 
   async toggle() {
-    if (this.isPlaying) {
+    if (this.enabled && (this.isPlaying || this.isAudible)) {
       this.pause();
       return false;
     }
@@ -164,27 +267,34 @@ export class CampAudioEngine {
   setLevel(channel, val) {
     this.levels[channel] = Math.max(0, Math.min(8, val));
     this.applyLevels();
+    this.notify();
   }
 
   applyLevels() {
+    // Ambient sound follows the user's enabled state independently of music loading/autoplay.
     this.audioEl.volume = (this.levels.music / 8) * 0.55;
     if (this.fireGain) {
-      this.fireGain.gain.value = this.isPlaying ? (this.levels.fire / 8) * 0.24 : 0;
+      this.fireGain.gain.value = this.enabled ? (this.levels.fire / 8) * 0.24 : 0;
     }
     if (this.rainGain) {
-      this.rainGain.gain.value = this.isPlaying ? (this.levels.rain / 8) * 0.16 : 0;
+      this.rainGain.gain.value = this.enabled ? (this.levels.rain / 8) * 0.16 : 0;
     }
+  }
+
+  changeTrack(direction, autoPlay) {
+    this.trackIndex = (this.trackIndex + direction + TRACKS.length) % TRACKS.length;
+    this.mediaPlaying = false;
+    this.audioEl.src = TRACKS[this.trackIndex].file;
+    if (autoPlay && this.enabled) return this.unlock();
+    this.notify();
+    return Promise.resolve(false);
   }
 
   nextTrack(autoPlay = false) {
-    this.trackIndex = (this.trackIndex + 1) % TRACKS.length;
-    this.audioEl.src = TRACKS[this.trackIndex].file;
-    if (this.isPlaying || autoPlay) this.audioEl.play().catch(() => {});
+    return this.changeTrack(1, autoPlay || this.isPlaying);
   }
 
   prevTrack() {
-    this.trackIndex = (this.trackIndex - 1 + TRACKS.length) % TRACKS.length;
-    this.audioEl.src = TRACKS[this.trackIndex].file;
-    if (this.isPlaying) this.audioEl.play().catch(() => {});
+    return this.changeTrack(-1, this.isPlaying);
   }
 }

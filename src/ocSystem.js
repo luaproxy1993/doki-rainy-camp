@@ -607,7 +607,8 @@ export class OcSystem {
       } else {
         entry.el.style.display = 'block';
         const sx = Math.max(96, Math.min(vw - 96, (worldHead.x * 0.5 + 0.5) * vw));
-        const sy = Math.max(98, Math.min(vh - 90, (-worldHead.y * 0.5 + 0.5) * vh));
+        const hudOffset = parseFloat(document.documentElement.style.getPropertyValue('--hud-offset')) || 90;
+        const sy = Math.max(98, Math.min(vh - Math.max(90, hudOffset + 12), (-worldHead.y * 0.5 + 0.5) * vh));
         entry.el.style.left = `${sx.toFixed(1)}px`;
         entry.el.style.top = `${sy.toFixed(1)}px`;
       }

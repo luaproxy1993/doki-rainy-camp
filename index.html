@@ -11,28 +11,6 @@
   <div id="canvas-wrap"></div>
   <div id="bubble-layer" aria-live="polite"></div>
 
-  <!-- Top Minimal Hard-Edge HUD -->
-  <header class="hud-top">
-    <div class="brand-box">
-      <span class="brand-tag">CARD 02</span>
-      <span class="brand-title">雨夜营地</span>
-      <span class="brand-sub" id="vantage-label">01 全景庄园</span>
-    </div>
-    <div class="hud-actions">
-      <button class="hud-btn" id="btn-gather" title="招呼大家围炉烤火">
-        <span class="ico-slot" data-ico="fire"></span>
-        <span class="hud-btn-label" id="gather-label">围炉</span>
-      </button>
-      <button class="hud-btn" id="btn-audio" title="雨夜音景与 Lofi">
-        <span class="ico-slot" data-ico="music"></span>
-        <span class="hud-btn-label" id="audio-label">音景</span>
-      </button>
-    </div>
-  </header>
-
-  <!-- Floating Character Quick Roster (subtle top-left under brand on desktop, compact strip on mobile) -->
-  <aside class="roster-bar" id="roster-bar" aria-label="营地伙伴"></aside>
-
   <!-- Compact Audio / OPTIONS Hard-Edge Drawer -->
   <section class="panel-drawer hidden" id="audio-panel" aria-label="音景控制">
     <div class="panel-head">
@@ -90,7 +68,27 @@
   </div>
 
   <!-- Bottom Camera Vantage Keys (Hard-Edge LEVEL SELECT style) -->
-  <nav class="hud-bottom" id="camera-bar" aria-label="机位切换"></nav>
+  <div class="hud-dock" id="hud-dock">
+    <header class="hud-top">
+      <div class="brand-box">
+        <span class="brand-tag">CARD 02</span>
+        <span class="brand-title">雨夜营地</span>
+        <span class="brand-sub" id="vantage-label">01 全景庄园</span>
+      </div>
+      <div class="hud-actions">
+        <button class="hud-btn" id="btn-gather" title="招呼大家围炉烤火">
+          <span class="ico-slot" data-ico="fire"></span>
+          <span class="hud-btn-label" id="gather-label">围炉</span>
+        </button>
+        <button class="hud-btn" id="btn-audio" title="雨夜音景与 Lofi">
+          <span class="ico-slot" data-ico="music"></span>
+          <span class="hud-btn-label" id="audio-label">音景</span>
+        </button>
+      </div>
+    </header>
+
+    <nav class="hud-bottom" id="camera-bar" aria-label="机位切换"></nav>
+  </div>
 
   <!-- Toast Notice -->
   <div class="toast hidden" id="toast"></div>

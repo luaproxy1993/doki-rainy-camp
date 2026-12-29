@@ -249,67 +249,6 @@ button {
   color: var(--ui-gray-hi);
 }
 
-/* ==================== Left Character Roster Strip ==================== */
-.roster-bar {
-  position: fixed;
-  top: calc(56px + env(safe-area-inset-top));
-  left: 14px;
-  z-index: 18;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  pointer-events: auto;
-}
-
-.roster-chip {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 4px 9px 4px 6px;
-  background: rgba(24, 19, 16, 0.92);
-  color: var(--ui-gray);
-  border: 2px solid #4a3c30;
-  border-left: 4px solid var(--ui-red);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  transition: background 0.12s, color 0.12s, border-color 0.12s;
-}
-
-.roster-chip:hover {
-  background: var(--ui-gray);
-  color: var(--ui-black);
-  border-color: var(--ui-black);
-  border-left-color: var(--ui-red);
-}
-
-.roster-chip.is-focused {
-  background: var(--ui-gray-hi);
-  color: var(--ui-black);
-  border-color: var(--ui-red);
-  border-left-color: var(--ui-red);
-}
-
-.roster-dot {
-  width: 7px;
-  height: 7px;
-  background: var(--ui-red-hi);
-  flex-shrink: 0;
-}
-
-.roster-loc {
-  font-size: 10px;
-  font-weight: 500;
-  color: var(--ui-gray-dim);
-  margin-left: auto;
-  padding-left: 6px;
-}
-
-.roster-chip.is-focused .roster-loc,
-.roster-chip:hover .roster-loc {
-  color: #5c493a;
-}
-
 /* ==================== Bottom Camera Vantage Keys ==================== */
 .hud-bottom {
   position: fixed;
@@ -713,30 +652,6 @@ button {
     gap: 4px;
   }
 
-  /* Move 4-character quick bar directly above bottom camera bar so top stays clean & unobstructed */
-  .roster-bar {
-    top: auto;
-    bottom: calc(48px + max(10px, env(safe-area-inset-bottom, 0px)));
-    left: 10px;
-    right: 10px;
-    flex-direction: row;
-    flex-wrap: nowrap;
-    gap: 4px;
-    overflow-x: auto;
-  }
-
-  .roster-chip {
-    flex: 1 1 0;
-    justify-content: center;
-    padding: 5px 5px;
-    font-size: 11px;
-    border-left-width: 3px;
-  }
-
-  .roster-loc {
-    display: none;
-  }
-
   /* Docked bottom vantage bar with safe-area padding for home indicator */
   .hud-bottom {
     left: 10px;
@@ -803,4 +718,129 @@ button {
     font-size: 11.5px;
     padding: 5px 7px;
   }
+}
+
+/* ==================== Unified Bottom HUD Dock ==================== */
+.hud-dock {
+  position: fixed;
+  z-index: 20;
+  left: 50%;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100vw - 28px);
+  pointer-events: none;
+}
+
+.hud-dock .hud-top {
+  position: relative;
+  top: auto;
+  left: auto;
+  right: auto;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.hud-dock .hud-actions {
+  flex-shrink: 0;
+  align-items: stretch;
+}
+
+.hud-dock .hud-btn {
+  white-space: nowrap;
+  height: auto;
+  min-height: 32px;
+}
+
+.hud-dock .brand-box { min-width: 0; }
+.hud-dock .brand-box > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.hud-dock .hud-bottom {
+  position: relative;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  transform: none;
+  max-width: 100%;
+}
+
+.hud-dock .cam-key {
+  flex: 1 1 auto;
+  justify-content: center;
+  min-width: 0;
+}
+
+.panel-drawer,
+.chat-drawer {
+  top: auto;
+  right: var(--hud-right, 14px);
+  bottom: calc(var(--hud-offset, 100px) + 12px);
+  max-width: calc(100vw - 20px);
+  max-height: calc(100vh - var(--hud-offset, 100px) - 28px - env(safe-area-inset-top, 0px));
+  max-height: calc(100dvh - var(--hud-offset, 100px) - 28px - env(safe-area-inset-top, 0px));
+  overflow-y: auto;
+}
+
+.chat-drawer {
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-drawer > * { flex-shrink: 0; }
+.chat-drawer > .chat-log { flex-shrink: 1; min-height: 48px; }
+
+.toast {
+  top: auto;
+  bottom: calc(var(--hud-offset, 100px) + 12px);
+  width: max-content;
+  max-width: calc(100vw - 28px);
+}
+
+.camp-loader {
+  bottom: calc(var(--hud-offset, 100px) + 12px);
+}
+
+@media (max-width: 768px) {
+  .hud-dock {
+    left: max(10px, env(safe-area-inset-left, 0px));
+    right: max(10px, env(safe-area-inset-right, 0px));
+    bottom: 0;
+    transform: none;
+    width: auto;
+    max-width: none;
+    gap: 8px;
+  }
+  .hud-dock .hud-top { gap: 6px; }
+  .hud-dock .hud-actions { gap: 5px; }
+  .hud-dock .hud-btn {
+    min-height: 30px;
+    padding: 0 7px;
+  }
+  .hud-dock .hud-bottom {
+    bottom: auto;
+    width: 100%;
+    max-width: none;
+  }
+  .hud-dock .cam-key {
+    flex: 1 1 auto;
+    padding: 6px 2px;
+    font-size: clamp(9px, 2.8vw, 10.5px);
+    gap: 2px;
+  }
+  .panel-drawer,
+  .chat-drawer {
+    top: auto;
+    right: max(10px, env(safe-area-inset-right, 0px));
+  }
+  .panel-drawer { width: min(310px, calc(100vw - 20px)); }
+  .chat-drawer { left: max(10px, env(safe-area-inset-left, 0px)); }
+}
+
+@media (max-width: 350px) {
+  .hud-dock .hud-btn .ui-ico { display: none; }
+  .hud-dock .brand-title { padding: 4px 5px; font-size: 11px; }
+  .hud-dock .brand-sub { padding: 4px 5px; font-size: 10px; }
 }
