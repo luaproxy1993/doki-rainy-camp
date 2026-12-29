@@ -78,8 +78,8 @@ export const CAMERA_VANTAGES = [
     label: '尖顶主帐',
     short: '尖顶帐',
     ico: 'tipi',
-    pos: new THREE.Vector3(-0.35, 2.05, 3.65),
-    target: new THREE.Vector3(1.15, 1.45, -1.55),
+    pos: new THREE.Vector3(0.68, 1.56, 0.72),
+    target: new THREE.Vector3(-0.18, 0.96, -2.65),
   },
   {
     id: 'safari',
@@ -102,7 +102,7 @@ export const CAMERA_VANTAGES = [
 ];
 
 function createBlueHourSkyDome(scene) {
-  const skyGeo = new THREE.SphereGeometry(82, 40, 24);
+  const skyGeo = new THREE.SphereGeometry(86, 48, 28);
   const skyUniforms = { uTime: { value: 0 } };
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
@@ -131,11 +131,11 @@ function createBlueHourSkyDome(scene) {
         );
       }
       float fbm(vec2 p) {
-        float v = 0.0; float a = 0.5;
-        for (int i = 0; i < 4; i++) {
+        float v = 0.0; float a = 0.52;
+        for (int i = 0; i < 5; i++) {
           v += a * noise(p);
-          p = p * 2.03 + vec2(1.7, 9.2);
-          a *= 0.5;
+          p = p * 2.04 + vec2(1.7, 9.2);
+          a *= 0.48;
         }
         return v;
       }
@@ -144,36 +144,53 @@ function createBlueHourSkyDome(scene) {
         vec3 d = normalize(vWorldDir);
         float h = clamp(d.y, 0.0, 1.0);
 
-        // Deep cobalt / indigo blue-hour forest sky (Ref 1 & Ref 2 contrast!)
-        vec3 zenith = vec3(0.022, 0.048, 0.125);
-        vec3 midSky = vec3(0.052, 0.105, 0.235);
-        vec3 horizon = vec3(0.105, 0.168, 0.305);
-        vec3 col = mix(horizon, midSky, smoothstep(0.0, 0.36, h));
-        col = mix(col, zenith, smoothstep(0.26, 0.88, h));
+        // Deep layered alpine blue-hour sky
+        vec3 zenith = vec3(0.016, 0.036, 0.098);
+        vec3 upperSky = vec3(0.036, 0.075, 0.175);
+        vec3 midSky = vec3(0.068, 0.125, 0.255);
+        vec3 horizon = vec3(0.105, 0.162, 0.278);
 
-        // Soft drifting blue-hour clouds
-        vec2 cloudUv = d.xz / (h + 0.28) * 1.35 + vec2(uTime * 0.009, uTime * 0.005);
-        float c1 = fbm(cloudUv);
-        float c2 = fbm(cloudUv * 2.0 - vec2(uTime * 0.007, 0.0));
-        float cloud = smoothstep(0.42, 0.82, c1 * 0.65 + c2 * 0.35);
-        vec3 cloudCol = mix(vec3(0.045, 0.088, 0.185), vec3(0.18, 0.27, 0.44), smoothstep(0.2, 0.7, c2));
-        col = mix(col, cloudCol, cloud * smoothstep(0.03, 0.32, h) * 0.52);
+        vec3 col = mix(horizon, midSky, smoothstep(0.0, 0.22, h));
+        col = mix(col, upperSky, smoothstep(0.18, 0.52, h));
+        col = mix(col, zenith, smoothstep(0.45, 0.92, h));
 
-        // Delicate crisp starfield in upper indigo dome (Ref 1)
-        vec2 starGrid = floor((d.xz / (h + 0.18)) * 115.0);
-        float starRnd = hash(starGrid);
-        float starMask = smoothstep(0.9935, 0.9995, starRnd) * smoothstep(0.18, 0.62, h) * (1.0 - cloud * 0.8);
-        float twinkle = 0.72 + 0.28 * sin(uTime * 1.9 + starRnd * 80.0);
-        col += vec3(0.82, 0.90, 1.0) * starMask * twinkle * 0.85;
+        // Moon direction & soft silvery-cobalt lunar halo behind the mountain ridge
+        vec3 moonDir = normalize(vec3(0.24, 0.28, -0.93));
+        float mDot = max(dot(d, moonDir), 0.0);
+        float moonHalo = pow(mDot, 6.0) * 0.42 + pow(mDot, 28.0) * 0.28 + pow(mDot, 160.0) * 0.35;
+        col += vec3(0.32, 0.48, 0.78) * moonHalo;
 
-        // Subtle cool cobalt twilight glow behind the pine ridge (-Z)
-        vec3 moonDir = normalize(vec3(0.22, 0.26, -0.94));
-        float mGlow = pow(max(dot(d, moonDir), 0.0), 7.0);
-        col += vec3(0.22, 0.38, 0.68) * mGlow * 0.46;
+        // Multi-layered drifting twilight clouds with silver-blue rim lighting
+        vec2 uvFar = d.xz / (h + 0.24) * 1.15 + vec2(uTime * 0.006, uTime * 0.003);
+        vec2 uvNear = d.xz / (h + 0.34) * 2.15 - vec2(uTime * 0.010, -uTime * 0.004);
+        float cBase = fbm(uvFar);
+        float cDetail = fbm(uvNear + vec2(cBase * 0.65, -cBase * 0.4));
+        float cloudMask = smoothstep(0.40, 0.78, cBase * 0.62 + cDetail * 0.38);
+        float cloudEdge = smoothstep(0.35, 0.70, cDetail) * (0.45 + 0.85 * pow(mDot, 3.0));
+        vec3 cloudShadow = vec3(0.028, 0.056, 0.132);
+        vec3 cloudLit = vec3(0.22, 0.33, 0.54);
+        vec3 cloudCol = mix(cloudShadow, cloudLit, clamp(cloudEdge, 0.0, 1.0));
+        col = mix(col, cloudCol, cloudMask * smoothstep(0.02, 0.28, h) * 0.64);
 
-        // Gentle warm camp bounce right at the lowest horizon
-        float warmBounce = exp(-h * 9.5) * 0.10;
-        col += vec3(0.55, 0.34, 0.14) * warmBounce;
+        // Crisp multi-scale starfield peeking through cloud breaks
+        vec2 starGrid1 = floor((d.xz / (h + 0.16)) * 135.0);
+        float s1 = hash(starGrid1);
+        float mask1 = smoothstep(0.9945, 0.9996, s1) * smoothstep(0.14, 0.55, h) * (1.0 - cloudMask * 0.85);
+        float tw1 = 0.68 + 0.32 * sin(uTime * 2.1 + s1 * 90.0);
+
+        vec2 starGrid2 = floor((d.xz / (h + 0.22)) * 220.0);
+        float s2 = hash(starGrid2 + 17.3);
+        float mask2 = smoothstep(0.9965, 0.9998, s2) * smoothstep(0.22, 0.68, h) * (1.0 - cloudMask * 0.9);
+        float tw2 = 0.72 + 0.28 * cos(uTime * 1.6 + s2 * 70.0);
+        col += vec3(0.84, 0.91, 1.0) * (mask1 * tw1 * 0.95 + mask2 * tw2 * 0.55);
+
+        // Soft misty blue-grey valley veil near horizon so mountains & mist blend seamlessly
+        float valleyHaze = exp(-h * 11.0);
+        col = mix(col, vec3(0.088, 0.135, 0.235), valleyHaze * 0.58);
+
+        // Subtle warm camp bounce very low at the horizon
+        float warmBounce = exp(-h * 14.0) * 0.06;
+        col += vec3(0.55, 0.34, 0.15) * warmBounce;
 
         gl_FragColor = vec4(col, 1.0);
       }
@@ -182,6 +199,311 @@ function createBlueHourSkyDome(scene) {
   const sky = new THREE.Mesh(skyGeo, skyMat);
   scene.add(sky);
   return skyUniforms;
+}
+
+// 360-degree multi-layered distant mountain ridges & evergreen treeline silhouette rings
+function addHorizonMountainRings(scene) {
+  const rings = [
+    {
+      radius: 66,
+      height: 28,
+      yCenter: 10.5,
+      baseY: 0.24,
+      amp: 0.30,
+      freq: 5.0,
+      treeFreq: 0.0,
+      seed: 1.7,
+      topCol: new THREE.Color(0x0c1730),
+      botCol: new THREE.Color(0x162646),
+      alpha: 0.96,
+    },
+    {
+      radius: 49,
+      height: 21,
+      yCenter: 7.6,
+      baseY: 0.28,
+      amp: 0.24,
+      freq: 8.0,
+      treeFreq: 86.0,
+      seed: 4.3,
+      topCol: new THREE.Color(0x081122),
+      botCol: new THREE.Color(0x12213b),
+      alpha: 0.97,
+    },
+    {
+      radius: 33,
+      height: 14.5,
+      yCenter: 5.2,
+      baseY: 0.32,
+      amp: 0.18,
+      freq: 11.0,
+      treeFreq: 138.0,
+      seed: 8.9,
+      topCol: new THREE.Color(0x050c17),
+      botCol: new THREE.Color(0x0c182a),
+      alpha: 0.98,
+    },
+  ];
+
+  rings.forEach((cfg) => {
+    const geo = new THREE.CylinderGeometry(cfg.radius, cfg.radius, cfg.height, 112, 1, true);
+    const mat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        uBaseY: { value: cfg.baseY },
+        uAmp: { value: cfg.amp },
+        uFreq: { value: cfg.freq },
+        uTreeFreq: { value: cfg.treeFreq },
+        uSeed: { value: cfg.seed },
+        uTopCol: { value: cfg.topCol },
+        uBotCol: { value: cfg.botCol },
+        uAlpha: { value: cfg.alpha },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uBaseY;
+        uniform float uAmp;
+        uniform float uFreq;
+        uniform float uTreeFreq;
+        uniform float uSeed;
+        uniform vec3 uTopCol;
+        uniform vec3 uBotCol;
+        uniform float uAlpha;
+        varying vec2 vUv;
+
+        void main() {
+          float a = vUv.x * 6.28318530718;
+          // Undulating mountain / hill ridge profile
+          float ridge =
+            sin(a * uFreq + uSeed) * 0.45 +
+            sin(a * (uFreq * 2.0) - uSeed * 1.3) * 0.28 +
+            cos(a * (uFreq * 3.0) + uSeed * 2.1) * 0.16 +
+            sin(a * (uFreq * 5.0) + uSeed * 0.7) * 0.11;
+          float h = uBaseY + ridge * uAmp;
+
+          // Fine spruce/pine crown sawtooth on mid & near treeline rings
+          if (uTreeFreq > 0.5) {
+            float spires =
+              abs(sin(a * uTreeFreq + uSeed * 3.1)) * 0.055 +
+              abs(cos(a * (uTreeFreq * 0.5) - uSeed)) * 0.042 +
+              sin(a * (uTreeFreq * 1.5) + uSeed * 5.0) * 0.022;
+            h += spires;
+          }
+
+          float mask = 1.0 - smoothstep(h - 0.015, h + 0.012, vUv.y);
+          if (mask < 0.01) discard;
+
+          // Atmospheric perspective: misty blue-slate near base, deeper indigo near ridge crest
+          float grad = clamp(vUv.y / max(0.05, h), 0.0, 1.0);
+          vec3 col = mix(uBotCol, uTopCol, smoothstep(0.05, 0.92, grad));
+          // Subtle cool moonlit rim along upper ridge edge
+          float rim = smoothstep(h - 0.06, h, vUv.y) * 0.16;
+          col += vec3(0.16, 0.28, 0.48) * rim;
+
+          gl_FragColor = vec4(col, mask * uAlpha);
+        }
+      `,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.y = cfg.yCenter;
+    scene.add(mesh);
+  });
+}
+
+// Forest undergrowth: lush woodland shrubs, fern fans, mossy boulders & subtle distant forest ground lights
+function addForestUndergrowth(scene, rand, glowTex) {
+  const group = new THREE.Group();
+  const shrubMatDark = new THREE.MeshStandardMaterial({ color: 0x102218, roughness: 0.94 });
+  const shrubMatMid = new THREE.MeshStandardMaterial({ color: 0x193122, roughness: 0.91 });
+  const fernMat = new THREE.MeshStandardMaterial({
+    color: 0x203b25,
+    roughness: 0.86,
+    side: THREE.DoubleSide,
+  });
+  const rockMat = new THREE.MeshStandardMaterial({ color: 0x283238, roughness: 0.92 });
+  const mossCapMat = new THREE.MeshStandardMaterial({ color: 0x233824, roughness: 0.95 });
+
+  // Woodland shrub clusters hugging the forest base & lawn perimeter
+  const shrubGeo = new THREE.DodecahedronGeometry(0.65, 1);
+  const shrubArc = [
+    [-12.5, -5.8, 1.25], [-10.2, -7.2, 1.35], [-7.8, -7.8, 1.20], [-5.2, -8.0, 1.30],
+    [-2.4, -8.2, 1.25], [0.5, -8.4, 1.35], [3.4, -8.0, 1.25], [6.2, -7.6, 1.30],
+    [9.2, -6.8, 1.25], [11.6, -5.4, 1.20], [12.4, -2.5, 1.15], [12.2, 0.8, 1.05],
+    [-12.8, -2.2, 1.20], [-12.2, 1.4, 1.05], [-8.8, -6.6, 0.95], [-6.2, -6.8, 0.90],
+    [4.6, -6.6, 0.95], [8.0, -5.8, 1.0], [10.6, -4.0, 0.95], [-11.2, -4.2, 1.0],
+  ];
+  shrubArc.forEach(([sx, sz, sc]) => {
+    const cluster = new THREE.Group();
+    const puffs = 3 + Math.floor(rand() * 3);
+    for (let i = 0; i < puffs; i++) {
+      const m = new THREE.Mesh(shrubGeo, i % 2 === 0 ? shrubMatDark : shrubMatMid);
+      m.position.set((rand() - 0.5) * 1.15 * sc, (0.28 + rand() * 0.25) * sc, (rand() - 0.5) * 1.05 * sc);
+      m.scale.set(
+        (0.78 + rand() * 0.55) * sc,
+        (0.55 + rand() * 0.42) * sc,
+        (0.75 + rand() * 0.55) * sc
+      );
+      m.rotation.set(rand() * 0.5, rand() * Math.PI, rand() * 0.5);
+      m.receiveShadow = true;
+      cluster.add(m);
+    }
+    cluster.position.set(sx, 0, sz);
+    group.add(cluster);
+  });
+
+  // Fern clusters along the deck edge & pine tree roots
+  const frondGeo = new THREE.ConeGeometry(0.14, 0.95, 4);
+  frondGeo.scale(1.0, 1.0, 0.16);
+  frondGeo.translate(0, 0.48, 0);
+  const fernSpots = [
+    [-6.2, -3.6], [-6.8, -1.0], [-6.1, 1.8], [-4.8, -6.0], [-1.8, -6.4],
+    [1.6, -6.3], [4.5, -5.8], [6.2, -4.5], [10.2, -2.0], [10.5, 1.2],
+    [8.8, 2.2], [-8.2, -1.8], [-7.5, 2.8], [5.8, -5.2],
+  ];
+  fernSpots.forEach(([fx, fz]) => {
+    const fern = new THREE.Group();
+    const blades = 7 + Math.floor(rand() * 4);
+    for (let b = 0; b < blades; b++) {
+      const a = (b / blades) * Math.PI * 2 + rand() * 0.3;
+      const f = new THREE.Mesh(frondGeo, fernMat);
+      f.rotation.y = a;
+      f.rotation.z = 0.65 + rand() * 0.42;
+      const sc = 0.75 + rand() * 0.48;
+      f.scale.setScalar(sc);
+      fern.add(f);
+    }
+    fern.position.set(fx, 0.02, fz);
+    group.add(fern);
+  });
+
+  // Moss-dusted woodland boulders along the lawn-forest margin
+  const rockGeo = new THREE.DodecahedronGeometry(0.55, 1);
+  const rockSpots = [
+    [-6.6, -4.8, 1.15], [-7.8, 0.6, 0.88], [4.2, -6.2, 1.05],
+    [10.8, -0.8, 1.18], [-10.4, 2.2, 0.92], [8.2, 2.8, 0.78],
+  ];
+  rockSpots.forEach(([rx, rz, sc]) => {
+    const rock = new THREE.Mesh(rockGeo, rockMat);
+    rock.position.set(rx, 0.16 * sc, rz);
+    rock.scale.set(1.25 * sc, 0.62 * sc, 1.05 * sc);
+    rock.rotation.set(rand() * 0.4, rand() * Math.PI, rand() * 0.4);
+    rock.receiveShadow = true;
+    group.add(rock);
+    const moss = new THREE.Mesh(rockGeo, mossCapMat);
+    moss.position.set(rx, 0.24 * sc, rz);
+    moss.scale.set(1.12 * sc, 0.38 * sc, 0.92 * sc);
+    moss.rotation.copy(rock.rotation);
+    group.add(moss);
+  });
+
+  // 4 subtle, restrained warm-amber woodland ground lanterns for deep background depth
+  const bollardPostMat = new THREE.MeshStandardMaterial({ color: 0x1e1d1c, roughness: 0.65, metalness: 0.6 });
+  const bollardGlowMat = new THREE.MeshBasicMaterial({ color: 0xffd58a });
+  const forestLights = [
+    [-8.6, -6.4],
+    [-3.2, -7.8],
+    [4.4, -7.2],
+    [10.6, -4.2],
+  ];
+  forestLights.forEach(([lx, lz]) => {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.038, 0.52, 7), bollardPostMat);
+    post.position.set(lx, 0.26, lz);
+    group.add(post);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.08, 8), bollardPostMat);
+    cap.position.set(lx, 0.54, lz);
+    group.add(cap);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), bollardGlowMat);
+    bulb.position.set(lx, 0.47, lz);
+    group.add(bulb);
+    const halo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: glowTex,
+        color: 0xffc46b,
+        transparent: true,
+        opacity: 0.52,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    halo.position.set(lx, 0.47, lz);
+    halo.scale.set(0.85, 0.85, 1);
+    group.add(halo);
+    const pt = new THREE.PointLight(0xffb860, 2.8, 4.8, 1.8);
+    pt.position.set(lx, 0.55, lz);
+    group.add(pt);
+  });
+
+  scene.add(group);
+}
+
+// Interior warm micro fairy lights draped inside the giant tipi's doorway arch & inner poles
+function addTipiInteriorFairyLights(scene, glowTex) {
+  const wireMat = new THREE.LineBasicMaterial({ color: 0x3b2c1d, transparent: true, opacity: 0.55 });
+  const bulbGeo = new THREE.SphereGeometry(0.024, 8, 8);
+  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffe8b0 });
+  const fairyBulbs = [];
+
+  const garlands = [
+    // Arch across the open front doorway of the tipi
+    {
+      from: new THREE.Vector3(-2.12, DECK_TOP_Y + 0.95, -0.78),
+      mid: new THREE.Vector3(-0.42, DECK_TOP_Y + 2.85, -0.92),
+      to: new THREE.Vector3(1.25, DECK_TOP_Y + 0.95, -0.62),
+      count: 15,
+    },
+    // Inner warm canopy swag above the cozy bed headboard
+    {
+      from: new THREE.Vector3(-1.82, DECK_TOP_Y + 1.55, -2.05),
+      mid: new THREE.Vector3(-0.48, DECK_TOP_Y + 2.38, -3.55),
+      to: new THREE.Vector3(1.05, DECK_TOP_Y + 1.52, -1.92),
+      count: 14,
+    },
+    // Left inner pole drape framing the bed
+    {
+      from: new THREE.Vector3(-2.05, DECK_TOP_Y + 1.08, -1.35),
+      mid: new THREE.Vector3(-1.25, DECK_TOP_Y + 2.65, -2.25),
+      to: new THREE.Vector3(-0.45, DECK_TOP_Y + 3.85, -2.55),
+      count: 10,
+    },
+  ];
+
+  garlands.forEach(({ from, mid, to, count }, gIdx) => {
+    const curve = new THREE.QuadraticBezierCurve3(from, mid, to);
+    const pts = curve.getPoints(28);
+    scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), wireMat));
+
+    for (let i = 1; i < count; i++) {
+      const p = curve.getPoint(i / count);
+      const bulb = new THREE.Mesh(bulbGeo, bulbMat);
+      bulb.position.copy(p);
+      scene.add(bulb);
+
+      const halo = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: glowTex,
+          color: 0xffc872,
+          transparent: true,
+          opacity: 0.52,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
+      );
+      halo.position.copy(p);
+      halo.scale.set(0.28, 0.28, 1);
+      scene.add(halo);
+      fairyBulbs.push({ halo, phase: gIdx * 2.1 + i * 0.65 });
+    }
+  });
+
+  return fairyBulbs;
 }
 
 function createReflectiveLawnPuddles(scene) {
@@ -771,6 +1093,17 @@ export function buildCampScene(scene) {
   persianRug.receiveShadow = true;
   scene.add(persianRug);
 
+  // Warm vintage Persian / Bohemian rug lining the interior floor of the Giant Tipi
+  const tipiInteriorRug = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.7, 3.1),
+    new THREE.MeshStandardMaterial({ map: createPersianRugTexture(), roughness: 0.93 })
+  );
+  tipiInteriorRug.rotation.x = -Math.PI / 2;
+  tipiInteriorRug.rotation.z = 0.08;
+  tipiInteriorRug.position.set(-0.38, DECK_TOP_Y + 0.145, -2.62);
+  tipiInteriorRug.receiveShadow = true;
+  scene.add(tipiInteriorRug);
+
   // Black-bordered woven sisal rug on Safari Suite Deck (Ref 2!)
   const sisalRug = new THREE.Mesh(
     new THREE.PlaneGeometry(2.7, 1.9),
@@ -860,13 +1193,21 @@ export function buildCampScene(scene) {
     )
   );
 
-  // Warm Boutique Hotel Interior Lights (Tipi Pavilion, Espresso Bar, Safari Suite, Guest RV)
-  const tipiCoreLight = new THREE.PointLight(0xffaa4c, 25, 16, 1.45);
-  tipiCoreLight.position.set(-0.35, 2.65, -2.25);
+  // Warm Boutique Hotel Interior Lights (Tipi Pavilion, Cozy Bed, Rattan Lamp, Espresso Bar, Safari Suite, Guest RV)
+  const tipiCoreLight = new THREE.PointLight(0xffb868, 29, 17, 1.42);
+  tipiCoreLight.position.set(-0.38, 2.55, -2.35);
   scene.add(tipiCoreLight);
 
-  const tipiFrontGlow = new THREE.PointLight(0xffb95e, 13, 12, 1.55);
-  tipiFrontGlow.position.set(0.25, 1.75, -0.75);
+  const tipiBedGlow = new THREE.PointLight(0xffc375, 16.5, 8.5, 1.5);
+  tipiBedGlow.position.set(-0.48, 1.48, -2.42);
+  scene.add(tipiBedGlow);
+
+  const tipiLampLight = new THREE.PointLight(0xffcf82, 13.5, 6.8, 1.55);
+  tipiLampLight.position.set(0.92, 1.38, -2.08);
+  scene.add(tipiLampLight);
+
+  const tipiFrontGlow = new THREE.PointLight(0xffbd66, 14, 12, 1.52);
+  tipiFrontGlow.position.set(0.22, 1.68, -0.68);
   scene.add(tipiFrontGlow);
 
   const barAccentLight = new THREE.PointLight(0xffca78, 15, 8.5, 1.5);
@@ -943,6 +1284,11 @@ export function buildCampScene(scene) {
     glowTex
   );
 
+  // Interior micro fairy lights inside the Giant Tipi + 360-degree mountain rings + forest undergrowth
+  const tipiFairyBulbs = addTipiInteriorFairyLights(scene, glowTex);
+  addHorizonMountainRings(scene);
+  addForestUndergrowth(scene, rand, glowTex);
+
   // ==================== Load 8 High-Detail PBR GLB Models ====================
   const gltfLoader = new GLTFLoader();
   const loadGlb = (url) =>
@@ -1012,7 +1358,9 @@ export function buildCampScene(scene) {
     loadGlb('./assets/models/luxury_firepit.glb'),
     loadGlb('./assets/models/rv_nomad09.glb'),
     loadGlb('./assets/models/pine_tree.glb'),
-  ]).then(([tipiRaw, safariRaw, barRaw, chairRaw, palmRaw, fireRaw, rvRaw, pineRaw]) => {
+    loadGlb('./assets/models/tipi_cozy_bed.glb'),
+    loadGlb('./assets/models/tipi_cozy_nook.glb'),
+  ]).then(([tipiRaw, safariRaw, barRaw, chairRaw, palmRaw, fireRaw, rvRaw, pineRaw, bedRaw, nookRaw]) => {
     // 1. Giant Nordic Canvas Tipi Pavilion — the iconic glowing centerpiece (Ref 1!)
     const tipi = normalizeModel(tipiRaw, 6.25, {
       roughnessBoost: 0.08,
@@ -1020,6 +1368,22 @@ export function buildCampScene(scene) {
       emissiveIntensity: 0.28,
     });
     placeAsset(tipi, { x: -0.45, y: DECK_TOP_Y, z: -2.65, rotY: 0.08 });
+
+    // 1b. Old-Money Luxury Cozy Bed with Plush Toys, Knit Blanket & Ethnic Pillows inside Tipi
+    const cozyBed = normalizeModel(bedRaw, 1.08, {
+      roughnessBoost: 0.08,
+      emissiveHex: 0x452810,
+      emissiveIntensity: 0.22,
+    });
+    placeAsset(cozyBed, { x: -0.68, y: DECK_TOP_Y + 0.15, z: -2.85, rotY: 0.24 });
+
+    // 1c. Warm Rattan Floor Lamp + Blanket/Teddy Basket + Hot Cocoa Stool Nook beside Bed
+    const cozyNook = normalizeModel(nookRaw, 1.28, {
+      roughnessBoost: 0.04,
+      emissiveHex: 0x5c3712,
+      emissiveIntensity: 0.28,
+    });
+    placeAsset(cozyNook, { x: 0.88, y: DECK_TOP_Y + 0.15, z: -2.18, rotY: -0.45 });
 
     // 2. Cross-Timber Safari Suite Tent on Right-Wing Cedar Deck (Ref 2!)
     const safari = normalizeModel(safariRaw, 4.35, {
@@ -1081,39 +1445,31 @@ export function buildCampScene(scene) {
     });
     placeAsset(rv, { x: -9.35, y: 0, z: -3.15, rotY: 0.56 });
 
-    // 8. Deep Blue-Hour Pine Forest Amphitheater framing the estate
+    // 8. Dense 3-Layer Staggered Deep Blue-Hour Pine Forest Amphitheater
     const pineProto = normalizeModel(pineRaw, 9.2, {
       roughnessBoost: 0.12,
       castShadow: true,
       receiveShadow: true,
     });
     const pinePlacements = [
-      [-12.5, -9.8, 1.12, 0.2],
-      [-8.8, -11.4, 1.22, 1.1],
-      [-4.6, -11.8, 1.08, 2.3],
-      [-0.4, -12.6, 1.28, 0.7],
-      [3.8, -11.6, 1.16, 1.9],
-      [8.2, -10.8, 1.24, 3.1],
-      [12.4, -8.8, 1.14, 0.5],
-      [14.2, -4.4, 1.05, 2.8],
-      [13.6, 0.4, 0.98, 1.4],
-      [-14.2, -4.6, 1.10, 2.1],
-      [-13.8, 0.8, 0.96, 0.9],
-      [-11.2, -14.8, 1.35, 1.7],
-      [-5.8, -15.6, 1.38, 2.9],
-      [0.6, -16.2, 1.42, 0.4],
-      [6.4, -15.0, 1.34, 2.2],
-      [11.8, -13.6, 1.30, 1.3],
-      [16.2, -1.8, 1.18, 3.7],
-      [-16.4, -1.2, 1.16, 4.1],
-      [-6.8, -10.4, 1.02, 0.8],
-      [-2.5, -11.2, 1.14, 1.6],
-      [1.8, -11.0, 1.12, 2.5],
-      [5.9, -10.6, 1.06, 0.3],
-      [10.2, -9.8, 1.10, 1.8],
+      // Near front row (shadow-casting)
+      [-13.8, 0.8, 0.98, 0.9], [-14.2, -4.6, 1.14, 2.1], [-12.2, -9.2, 1.16, 0.2],
+      [-9.2, -10.2, 1.08, 1.4], [-6.4, -10.2, 1.08, 0.8], [-3.6, -10.8, 1.15, 2.3],
+      [-0.8, -11.2, 1.24, 0.7], [1.8, -10.6, 1.12, 2.5], [4.4, -10.8, 1.18, 1.9],
+      [7.2, -10.2, 1.12, 0.3], [10.0, -9.4, 1.16, 3.1], [12.8, -6.8, 1.08, 0.5],
+      [14.2, -2.8, 1.06, 2.8], [13.6, 0.8, 0.98, 1.4],
+      // Mid & far staggered canopy rows (no shadow-map cost, seals all gaps into mountain rings)
+      [-16.4, -2.4, 1.24, 4.1], [-14.8, -11.6, 1.34, 1.2], [-10.8, -14.2, 1.38, 1.7],
+      [-7.2, -14.6, 1.36, 3.4], [-3.4, -15.2, 1.42, 2.9], [0.4, -15.6, 1.48, 0.4],
+      [4.2, -14.8, 1.40, 1.1], [8.0, -14.0, 1.36, 2.2], [11.8, -12.6, 1.32, 1.3],
+      [16.2, -6.4, 1.26, 0.9], [-11.8, -18.2, 1.52, 3.1], [-4.8, -19.0, 1.56, 2.4],
+      [2.6, -19.2, 1.54, 0.9], [10.2, -17.6, 1.48, 1.8],
     ];
-    pinePlacements.forEach(([tx, tz, sc, ry]) => {
-      placeAsset(pineProto, { x: tx, y: -0.05, z: tz, rotY: ry, scale: sc });
+    pinePlacements.forEach(([tx, tz, sc, ry], idx) => {
+      const tree = placeAsset(pineProto, { x: tx, y: -0.06, z: tz, rotY: ry, scale: sc });
+      tree.rotation.z = ((idx % 5) - 2) * 0.012;
+      tree.rotation.x = (((idx * 3) % 5) - 2) * 0.008;
+      if (tz < -11.5) tree.traverse((o) => { if (o.isMesh) o.castShadow = false; });
     });
   });
 
@@ -1139,23 +1495,27 @@ export function buildCampScene(scene) {
   });
   scene.add(new THREE.LineSegments(rainGeo, rainMat));
 
-  // Soft drifting blue-hour mist ribbons behind the camp
-  const mistTex = makeSoftGlowTex('rgba(130,165,220,0.22)', 'rgba(90,125,185,0.08)');
+  // Layered drifting blue-grey valley mist ribbons blending forest base, distant ridges & night sky
+  const mistTex = makeSoftGlowTex('rgba(128,162,218,0.24)', 'rgba(72,106,166,0.07)');
   const mistSprites = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 14; i++) {
+    const isFar = i >= 7;
     const sp = new THREE.Sprite(
       new THREE.SpriteMaterial({
         map: mistTex,
         transparent: true,
-        opacity: 0.28,
+        opacity: isFar ? 0.34 : 0.24,
         depthWrite: false,
       })
     );
-    const bx = -10 + i * 4.2;
-    sp.position.set(bx, 1.4 + (i % 2) * 0.5, -7.2 - (i % 3) * 1.4);
-    sp.scale.set(9.5, 3.6, 1);
+    const colIdx = i % 7;
+    const bx = -18 + colIdx * 6.0 + (isFar ? 1.8 : 0);
+    const by = isFar ? 2.4 + (i % 3) * 0.85 : 1.15 + (i % 2) * 0.45;
+    const bz = isFar ? -13.5 - (i % 3) * 2.2 : -7.6 - (i % 3) * 1.4;
+    sp.position.set(bx, by, bz);
+    sp.scale.set(isFar ? 16.5 : 11.2, isFar ? 5.8 : 3.8, 1);
     scene.add(sp);
-    mistSprites.push({ sp, bx, phase: i * 1.3 });
+    mistSprites.push({ sp, bx, phase: i * 1.17, speed: isFar ? 0.11 : 0.17 });
   }
 
   // Orange cat curled cozily on the Persian rug near the firepit
@@ -1182,6 +1542,13 @@ export function buildCampScene(scene) {
     stringBulbs.forEach((b) => {
       b.halo.material.opacity = 0.48 + 0.08 * Math.sin(elapsed * 2.4 + b.phase);
     });
+
+    // Gentle twinkle on interior tipi micro fairy lights & bedside rattan lamp
+    tipiFairyBulbs.forEach((fb) => {
+      fb.halo.material.opacity = 0.46 + 0.14 * Math.sin(elapsed * 3.1 + fb.phase);
+    });
+    tipiBedGlow.intensity = 16.5 + Math.sin(elapsed * 2.6) * 0.8;
+    tipiLampLight.intensity = 13.5 + Math.cos(elapsed * 3.3) * 0.65;
 
     // Wrought-iron lantern candle breath
     ironLanterns.forEach((l, idx) => {
@@ -1222,7 +1589,7 @@ export function buildCampScene(scene) {
 
     // Drifting pine mist
     mistSprites.forEach((m) => {
-      m.sp.position.x = m.bx + Math.sin(elapsed * 0.16 + m.phase) * 1.6;
+      m.sp.position.x = m.bx + Math.sin(elapsed * (m.speed || 0.15) + m.phase) * 2.1;
     });
   }
 

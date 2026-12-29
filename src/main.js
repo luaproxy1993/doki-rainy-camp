@@ -49,19 +49,19 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.12;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.domElement.style.touchAction = 'none';
 wrap.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 const BASE_FOV = 39;
-const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 140);
+const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 150);
 
 function updateCameraProjection() {
   const w = window.innerWidth;
   const h = Math.max(1, window.innerHeight);
   const aspect = w / h;
-  // Widen vertical FOV on portrait mobile so horizontal framing never crops the camp!
   if (aspect < 1.0) {
-    const targetH = 1.12; // ~16:14 equivalent horizontal span on tall phone
+    const targetH = 1.12;
     const baseRad = THREE.MathUtils.degToRad(BASE_FOV);
     const wideRad = 2 * Math.atan(Math.tan(baseRad / 2) * (targetH / Math.max(0.45, aspect)));
     camera.fov = Math.min(68, THREE.MathUtils.radToDeg(wideRad));
@@ -88,12 +88,13 @@ Promise.resolve(camp.ready).then(() => {
 let activeVantageId = 'overview';
 let focusedOcId = 'zhou';
 const chatHistories = { zhou: [], linxi: [], ache: [], xiaoman: [] };
+const chatPending = { zhou: false, linxi: false, ache: false, xiaoman: false };
 
 const ocSystem = new OcSystem(scene, camera, bubbleLayer, camp.catWorldPos, (ocId) => {
   focusAndChatOc(ocId);
 });
 
-// ==================== Camera Flight & Gentle Orbit ====================
+// ==================== Camera Flight, Smooth Touch/Mouse Drag Orbit & HD-2D Follow ====================
 const camCurrentPos = CAMERA_VANTAGES[0].pos.clone();
 const camCurrentTarget = CAMERA_VANTAGES[0].target.clone();
 camera.position.copy(camCurrentPos);
@@ -104,6 +105,13 @@ let dragYawOffset = 0;
 let dragPitchOffset = 0;
 let targetYawOffset = 0;
 let targetPitchOffset = 0;
+let yawVelocity = 0;
+let pitchVelocity = 0;
+
+const YAW_MIN = -0.85;
+const YAW_MAX = 0.85;
+const PITCH_MIN = -0.18;
+const PITCH_MAX = 0.30;
 
 function flyToVantage(id, customPos = null, customTarget = null) {
   const v = CAMERA_VANTAGES.find((x) => x.id === id) || CAMERA_VANTAGES[0];
@@ -111,6 +119,8 @@ function flyToVantage(id, customPos = null, customTarget = null) {
   vantageLabel.textContent = `${v.num} ${v.label}`;
   targetYawOffset = 0;
   targetPitchOffset = 0;
+  yawVelocity = 0;
+  pitchVelocity = 0;
 
   const endPos = customPos ? customPos.clone() : v.pos.clone();
   const endTarget = customTarget ? customTarget.clone() : v.target.clone();
@@ -126,18 +136,19 @@ function flyToVantage(id, customPos = null, customTarget = null) {
   renderCameraBar();
 }
 
+// HD-2D cinematic medium shot (~5.2m away, near eye-level) so 2D sprites blend seamlessly with 3D camp
 function getFollowCameraVectors(ocId) {
   const pos = ocSystem.getOcWorldPos(ocId);
-  const toCenter = new THREE.Vector3(-pos.x, 0, -pos.z);
-  if (toCenter.lengthSq() < 0.01) toCenter.set(0, 0, 1);
-  toCenter.normalize();
-  // Stand slightly in front & angled so we see the OC + warm camp behind them
+  const groundY = pos.y;
+  const dirX = Math.sign(-pos.x || 1) * 0.26;
+  const dirZ = 0.965;
+  const dist = 5.2;
   const camPos = new THREE.Vector3(
-    pos.x + toCenter.x * 2.1 + 1.35,
-    1.85,
-    pos.z + toCenter.z * 2.1 + 2.35
+    pos.x + dirX * dist,
+    groundY + 1.50,
+    pos.z + dirZ * dist
   );
-  const target = new THREE.Vector3(pos.x, 1.15, pos.z);
+  const target = new THREE.Vector3(pos.x, groundY + 1.26, pos.z);
   return { camPos, target };
 }
 
@@ -184,7 +195,57 @@ function updateRosterLocations() {
 renderCameraBar();
 renderRoster();
 
-// ==================== Character Chat Drawer ====================
+// ==================== Real AI Character Chat Drawer ====================
+const XHS_PERSONAS = {
+  zhou: '你是老周，驿站夜班调度，稳重热心带冷幽默，爱喝陈皮普洱和手冲咖啡。',
+  linxi: '你是林汐，深夜电台主播，温柔细腻，今晚休班在雨夜露营庄园火炉边放松。',
+  ache: '你是阿澈，用户逃班进山的发小，嘴贫接地气，老想撸橘猫但老被嫌弃。',
+  xiaoman: '你是小满，穿姜黄斗篷的35mm胶片摄影师，元气活泼，超爱尖顶帐里的毛绒玩偶和暖灯。',
+};
+
+async function requestOcAiReply(ocId, userText, historySnapshot) {
+  if (typeof window !== 'undefined' && window.xhs?.AI?.createModel) {
+    try {
+      const model = window.xhs.AI.createModel({ model: 'DeepSeek-V4.1-Flash-1017' });
+      const sys =
+        (XHS_PERSONAS[ocId] || XHS_PERSONAS.zhou) +
+        ' 你们正在深山雨夜的老钱精致露营庄园里聊天，大尖顶帐里有软床、毛绒玩偶和暖黄小串灯。请用1-3句自然现代中文口语直接回复，禁止括号动作描写、旁白和翻译腔。';
+      const msgs = [
+        { role: 'system', content: sys },
+        ...historySnapshot.slice(-8).map((m) => ({
+          role: m.from === 'user' ? 'user' : 'assistant',
+          content: m.text,
+        })),
+        { role: 'user', content: userText },
+      ];
+      const res = await model.chat({ messages: msgs });
+      const text = (res?.content || res?.text || res?.choices?.[0]?.message?.content || '').trim();
+      if (text) return { reply: text, source: 'xhs-ai' };
+    } catch (err) {
+      console.warn('xhs.AI fallback to /api/chat:', err);
+    }
+  }
+
+  const res = await fetch('/api/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ocId,
+      message: userText,
+      history: historySnapshot.slice(-10).map((m) => ({
+        who: m.from === 'user' ? 'me' : 'oc',
+        text: m.text,
+      })),
+    }),
+  });
+  if (!res.ok) {
+    throw new Error(`/api/chat HTTP ${res.status}`);
+  }
+  const data = await res.json();
+  if (!data?.reply) throw new Error('Empty reply from /api/chat');
+  return { reply: String(data.reply).trim(), source: 'deepseek-api' };
+}
+
 function openChatDrawer(ocId) {
   const p = OC_PROFILES[ocId];
   focusedOcId = ocId;
@@ -212,24 +273,46 @@ function openChatDrawer(ocId) {
 }
 
 function renderChatLog(ocId) {
+  if (focusedOcId !== ocId) return;
   chatLog.innerHTML = '';
   chatHistories[ocId].forEach((m) => {
     const div = document.createElement('div');
-    div.className = 'chat-msg ' + (m.from === 'user' ? 'is-user' : 'is-oc');
+    div.className = 'chat-msg ' + (m.from === 'user' ? 'is-user' : 'is-oc') + (m.typing ? ' is-typing' : '');
     div.textContent = m.text;
     chatLog.appendChild(div);
   });
   chatLog.scrollTop = chatLog.scrollHeight;
 }
 
-function sendPlayerChat(ocId, text) {
+async function sendPlayerChat(ocId, text) {
   const clean = text.trim();
-  if (!clean) return;
+  if (!clean || chatPending[ocId]) return;
+
+  const historyBefore = chatHistories[ocId].filter((m) => !m.typing).slice();
   chatHistories[ocId].push({ from: 'user', text: clean });
-  const reply = generateOcReply(ocId, clean);
-  chatHistories[ocId].push({ from: 'oc', text: reply });
+  const typingEntry = { from: 'oc', text: '对方正在输入…', typing: true };
+  chatHistories[ocId].push(typingEntry);
+  chatPending[ocId] = true;
   renderChatLog(ocId);
-  ocSystem.showBubble(ocId, reply, 5.2, true);
+
+  let replyText = '';
+  let source = 'local-fallback';
+  try {
+    const out = await requestOcAiReply(ocId, clean, historyBefore);
+    replyText = out.reply;
+    source = out.source;
+  } catch (err) {
+    console.warn('AI chat error, falling back to local reply:', err);
+    replyText = generateOcReply(ocId, clean);
+  } finally {
+    const idx = chatHistories[ocId].indexOf(typingEntry);
+    if (idx !== -1) chatHistories[ocId].splice(idx, 1);
+    chatHistories[ocId].push({ from: 'oc', text: replyText, source });
+    chatPending[ocId] = false;
+    renderChatLog(ocId);
+    ocSystem.showBubble(ocId, replyText, 6.0, true);
+  }
+  return { reply: replyText, source };
 }
 
 function focusAndChatOc(ocId) {
@@ -243,8 +326,9 @@ function focusAndChatOc(ocId) {
 
 chatForm.addEventListener('submit', (e) => {
   e.preventDefault();
-  sendPlayerChat(focusedOcId, chatInput.value);
+  const val = chatInput.value;
   chatInput.value = '';
+  sendPlayerChat(focusedOcId, val);
 });
 
 closeChat.addEventListener('click', () => {
@@ -323,34 +407,60 @@ const unlockOnce = () => {
 };
 window.addEventListener('pointerdown', unlockOnce);
 
-// ==================== Pointer Drag Orbit & Raycast OC Click ====================
+// ==================== Touch & Mouse Drag-to-Orbit + Raycast OC Tap ====================
 const raycaster = new THREE.Raycaster();
 const pointerNdc = new THREE.Vector2();
+let activePointerId = null;
 let downX = 0;
 let downY = 0;
-let isDragging = false;
+let lastX = 0;
+let lastY = 0;
+let didDrag = false;
 
 renderer.domElement.addEventListener('pointerdown', (e) => {
-  isDragging = true;
-  downX = e.clientX;
-  downY = e.clientY;
+  if (activePointerId !== null) return;
+  activePointerId = e.pointerId;
+  downX = lastX = e.clientX;
+  downY = lastY = e.clientY;
+  didDrag = false;
+  yawVelocity = 0;
+  pitchVelocity = 0;
+  try {
+    renderer.domElement.setPointerCapture(e.pointerId);
+  } catch {}
 });
 
-window.addEventListener('pointermove', (e) => {
-  if (!isDragging) return;
-  const dx = e.clientX - downX;
-  const dy = e.clientY - downY;
-  if (Math.hypot(dx, dy) > 4) {
-    targetYawOffset = THREE.MathUtils.clamp(targetYawOffset - e.movementX * 0.0032, -0.42, 0.42);
-    targetPitchOffset = THREE.MathUtils.clamp(targetPitchOffset + e.movementY * 0.0022, -0.18, 0.22);
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== activePointerId) return;
+  const moveX = e.clientX - lastX;
+  const moveY = e.clientY - lastY;
+  lastX = e.clientX;
+  lastY = e.clientY;
+
+  if (!didDrag && Math.hypot(e.clientX - downX, e.clientY - downY) > 8) {
+    didDrag = true;
+  }
+
+  if (didDrag) {
+    const yawDelta = -moveX * 0.0045;
+    const pitchDelta = moveY * 0.0028;
+    targetYawOffset = THREE.MathUtils.clamp(targetYawOffset + yawDelta, YAW_MIN, YAW_MAX);
+    targetPitchOffset = THREE.MathUtils.clamp(targetPitchOffset + pitchDelta, PITCH_MIN, PITCH_MAX);
+    yawVelocity = yawDelta * 0.85;
+    pitchVelocity = pitchDelta * 0.85;
   }
 });
 
-window.addEventListener('pointerup', (e) => {
-  if (!isDragging) return;
-  isDragging = false;
-  const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
-  if (dist < 12) {
+function finishPointer(e, allowTap) {
+  if (e.pointerId !== activePointerId) return;
+  const wasDrag = didDrag || Math.hypot(e.clientX - downX, e.clientY - downY) > 8;
+  activePointerId = null;
+  didDrag = false;
+  try {
+    renderer.domElement.releasePointerCapture(e.pointerId);
+  } catch {}
+
+  if (allowTap && !wasDrag) {
     const rect = renderer.domElement.getBoundingClientRect();
     pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
@@ -365,7 +475,10 @@ window.addEventListener('pointerup', (e) => {
       }
     }
   }
-});
+}
+
+renderer.domElement.addEventListener('pointerup', (e) => finishPointer(e, true));
+renderer.domElement.addEventListener('pointercancel', (e) => finishPointer(e, false));
 
 // ==================== Main Animation Loop ====================
 const clock = new THREE.Clock();
@@ -379,25 +492,33 @@ function animate() {
   camp.update(dt, elapsed);
   ocSystem.update(dt, elapsed);
 
-  // Smooth camera flight or follow tracking
   if (flight) {
     flight.t += dt / flight.dur;
     const u = Math.min(1, flight.t);
     const ease = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
     camCurrentPos.lerpVectors(flight.startPos, flight.endPos, ease);
-    // Gentle arc lift over midpoint so camera never clips props
-    camCurrentPos.y += Math.sin(u * Math.PI) * 0.55;
+    camCurrentPos.y += Math.sin(u * Math.PI) * 0.35;
     camCurrentTarget.lerpVectors(flight.startTarget, flight.endTarget, ease);
     if (u >= 1) flight = null;
   } else if (activeVantageId === 'follow') {
     const { camPos, target } = getFollowCameraVectors(focusedOcId);
-    camCurrentPos.lerp(camPos, 0.045);
-    camCurrentTarget.lerp(target, 0.08);
+    camCurrentPos.lerp(camPos, 0.055);
+    camCurrentTarget.lerp(target, 0.085);
   }
 
-  // Apply gentle damped user drag offset + subtle cinematic breathing
-  dragYawOffset = THREE.MathUtils.lerp(dragYawOffset, targetYawOffset, 0.08);
-  dragPitchOffset = THREE.MathUtils.lerp(dragPitchOffset, targetPitchOffset, 0.08);
+  if (activePointerId === null) {
+    if (Math.abs(yawVelocity) > 0.00005 || Math.abs(pitchVelocity) > 0.00005) {
+      targetYawOffset = THREE.MathUtils.clamp(targetYawOffset + yawVelocity, YAW_MIN, YAW_MAX);
+      targetPitchOffset = THREE.MathUtils.clamp(targetPitchOffset + pitchVelocity, PITCH_MIN, PITCH_MAX);
+      const decay = Math.pow(0.88, dt * 60);
+      yawVelocity *= decay;
+      pitchVelocity *= decay;
+    }
+  }
+
+  const damp = 1 - Math.exp(-9.5 * dt);
+  dragYawOffset = THREE.MathUtils.lerp(dragYawOffset, targetYawOffset, damp);
+  dragPitchOffset = THREE.MathUtils.lerp(dragPitchOffset, targetPitchOffset, damp);
 
   const offset = new THREE.Vector3().subVectors(camCurrentPos, camCurrentTarget);
   const cosY = Math.cos(dragYawOffset);
@@ -406,11 +527,12 @@ function animate() {
   const rz = offset.x * sinY + offset.z * cosY;
   offset.x = rx;
   offset.z = rz;
-  offset.y = Math.max(0.95, offset.y + dragPitchOffset * 3.0);
+  const minOffsetY = Math.max(0.75 - camCurrentTarget.y, -0.55);
+  offset.y = Math.max(minOffsetY, offset.y + dragPitchOffset * 2.6);
 
   camera.position.copy(camCurrentTarget).add(offset);
-  camera.position.x += Math.sin(elapsed * 0.42) * 0.06;
-  camera.position.y += Math.cos(elapsed * 0.55) * 0.03;
+  camera.position.x += Math.sin(elapsed * 0.42) * 0.04;
+  camera.position.y += Math.cos(elapsed * 0.55) * 0.02;
   camera.lookAt(camCurrentTarget);
 
   locUpdateAccum += dt;
@@ -427,7 +549,38 @@ animate();
 // Expose clean debug hook for automated QA verification
 window.__campDebug = {
   flyToVantage,
+  snapToVantage: (id) => {
+    if (id === 'follow') {
+      const { camPos, target } = getFollowCameraVectors(focusedOcId);
+      activeVantageId = 'follow';
+      vantageLabel.textContent = '05 角色跟拍';
+      flight = null;
+      dragYawOffset = targetYawOffset = yawVelocity = 0;
+      dragPitchOffset = targetPitchOffset = pitchVelocity = 0;
+      camCurrentPos.copy(camPos);
+      camCurrentTarget.copy(target);
+      renderCameraBar();
+      return;
+    }
+    const v = CAMERA_VANTAGES.find((x) => x.id === id) || CAMERA_VANTAGES[0];
+    activeVantageId = v.id;
+    vantageLabel.textContent = `${v.num} ${v.label}`;
+    flight = null;
+    dragYawOffset = targetYawOffset = yawVelocity = 0;
+    dragPitchOffset = targetPitchOffset = pitchVelocity = 0;
+    camCurrentPos.copy(v.pos);
+    camCurrentTarget.copy(v.target);
+    renderCameraBar();
+  },
   focusAndChatOc,
+  sendPlayerChat,
+  getCameraInfo: () => ({
+    activeVantageId,
+    pos: { x: Number(camera.position.x.toFixed(3)), y: Number(camera.position.y.toFixed(3)), z: Number(camera.position.z.toFixed(3)) },
+    target: { x: Number(camCurrentTarget.x.toFixed(3)), y: Number(camCurrentTarget.y.toFixed(3)), z: Number(camCurrentTarget.z.toFixed(3)) },
+    dragYawOffset: Number(dragYawOffset.toFixed(4)),
+    dragPitchOffset: Number(dragPitchOffset.toFixed(4)),
+  }),
   getState: () => ({
     activeVantageId,
     focusedOcId,

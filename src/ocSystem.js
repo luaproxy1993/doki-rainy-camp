@@ -5,7 +5,7 @@ import { getCampGroundY } from './campScene.js';
 export const WAYPOINTS = [
   { id: 'fire_left', label: '火炉左', x: -1.65, z: 1.55, zone: 'fire' },
   { id: 'fire_right', label: '火炉右', x: 1.35, z: 1.55, zone: 'fire' },
-  { id: 'tipi_front', label: '尖顶帐前', x: -0.45, z: -0.55, zone: 'tipi' },
+  { id: 'tipi_front', label: '尖顶帐前', x: 1.05, z: 0.15, zone: 'tipi' },
   { id: 'bar_lounge', label: '咖啡吧台', x: 2.55, z: -0.15, zone: 'tipi' },
   { id: 'left_bistro', label: '露台茶座', x: -3.15, z: 0.35, zone: 'fire' },
   { id: 'deck_steps', label: '草坪步道', x: -0.15, z: 3.35, zone: 'fire' },
