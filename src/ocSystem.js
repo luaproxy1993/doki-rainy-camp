@@ -1,23 +1,24 @@
 import * as THREE from 'three';
 import { OC_PROFILES, GROUP_BANTERS, SOLO_MUTTERS } from './dialogueData.js';
+import { getCampGroundY } from './campScene.js';
 
 export const WAYPOINTS = [
-  { id: 'fire_left', label: '篝火左', x: -1.95, z: 0.95, zone: 'fire' },
-  { id: 'fire_right', label: '篝火右', x: 2.05, z: 0.55, zone: 'fire' },
-  { id: 'fire_front', label: '篝火前', x: 0.25, z: 2.25, zone: 'fire' },
-  { id: 'fire_back', label: '篝火后', x: -0.25, z: -2.05, zone: 'fire' },
-  { id: 'table_left', label: '天幕桌左', x: 3.35, z: -1.35, zone: 'table' },
-  { id: 'table_right', label: '天幕桌右', x: 5.25, z: -0.55, zone: 'table' },
-  { id: 'rv_steps', label: '房车台阶', x: -2.35, z: -1.35, zone: 'porch' },
-  { id: 'rv_awning', label: '门廊灯下', x: -3.95, z: -0.85, zone: 'porch' },
-  { id: 'bollard_trail', label: '松林灯桩', x: -2.15, z: 3.15, zone: 'trail' },
+  { id: 'fire_left', label: '火炉左', x: -1.65, z: 1.55, zone: 'fire' },
+  { id: 'fire_right', label: '火炉右', x: 1.35, z: 1.55, zone: 'fire' },
+  { id: 'tipi_front', label: '尖顶帐前', x: -0.45, z: -0.55, zone: 'tipi' },
+  { id: 'bar_lounge', label: '咖啡吧台', x: 2.55, z: -0.15, zone: 'tipi' },
+  { id: 'left_bistro', label: '露台茶座', x: -3.15, z: 0.35, zone: 'fire' },
+  { id: 'deck_steps', label: '草坪步道', x: -0.15, z: 3.35, zone: 'fire' },
+  { id: 'safari_deck', label: '狩猎帐露台', x: 6.15, z: 0.65, zone: 'safari' },
+  { id: 'safari_path', label: '石板小径', x: 3.85, z: 2.35, zone: 'safari' },
+  { id: 'rv_lawn', label: '林间草坪', x: -5.35, z: 1.15, zone: 'trail' },
 ];
 
 const INITIAL_WP = {
-  zhou: 'fire_left',
-  linxi: 'fire_right',
-  ache: 'rv_steps',
-  xiaoman: 'table_left',
+  zhou: 'bar_lounge',
+  linxi: 'fire_left',
+  ache: 'safari_deck',
+  xiaoman: 'tipi_front',
 };
 
 export class OcSystem {
@@ -88,7 +89,7 @@ export class OcSystem {
       });
 
       const root = new THREE.Group();
-      root.position.set(wp.x, 0, wp.z);
+      root.position.set(wp.x, getCampGroundY(wp.x, wp.z), wp.z);
 
       const animPivot = new THREE.Group();
       root.add(animPivot);
@@ -247,13 +248,13 @@ export class OcSystem {
   // Gather everyone around the campfire or let them wander freely
   setGatherMode(gather) {
     this.gathered = gather;
-    const fireSpots = ['fire_left', 'fire_right', 'fire_front', 'fire_back'];
+    const fireSpots = ['fire_left', 'fire_right', 'tipi_front', 'deck_steps'];
     if (gather) {
       this.ocs.forEach((oc, i) => {
         this.assignWalk(oc, WAYPOINTS.find((w) => w.id === fireSpots[i]));
       });
     } else {
-      const spread = ['rv_awning', 'table_left', 'bollard_trail', 'table_right'];
+      const spread = ['bar_lounge', 'left_bistro', 'safari_deck', 'rv_lawn'];
       this.ocs.forEach((oc, i) => {
         this.assignWalk(oc, WAYPOINTS.find((w) => w.id === spread[i]));
       });
@@ -265,21 +266,21 @@ export class OcSystem {
     oc.targetWp = destWp;
     oc.state = 'walk';
     // Build obstacle-safe 2-segment path if direct line passes through campfire (0, 0)
-    const start = oc.root.position;
+    const start = new THREE.Vector3(oc.root.position.x, 0, oc.root.position.z);
     const end = new THREE.Vector3(destWp.x, 0, destWp.z);
+    const fireCenter = new THREE.Vector3(-0.2, 0, 1.15);
     const seg = new THREE.Vector3().subVectors(end, start);
     const lenSq = seg.lengthSq();
     const path = [];
     if (lenSq > 0.01) {
-      const t = Math.max(0, Math.min(1, -start.dot(seg) / lenSq));
+      const toFire = new THREE.Vector3().subVectors(fireCenter, start);
+      const t = Math.max(0, Math.min(1, toFire.dot(seg) / lenSq));
       const closest = new THREE.Vector3().copy(start).addScaledVector(seg, t);
-      if (closest.length() < 1.55) {
-        // Detour around campfire perimeter at radius 2.05
+      const offsetFromFire = new THREE.Vector3().subVectors(closest, fireCenter);
+      if (offsetFromFire.length() < 1.35) {
         const perp = new THREE.Vector3(-seg.z, 0, seg.x).normalize();
-        const side = closest.dot(perp) >= 0 ? 1 : -1;
-        const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
-        const detour = mid.addScaledVector(perp, side * 1.95);
-        if (detour.length() < 1.9) detour.normalize().multiplyScalar(2.05);
+        const side = offsetFromFire.dot(perp) >= 0 ? 1 : -1;
+        const detour = new THREE.Vector3().copy(fireCenter).addScaledVector(perp, side * 1.85);
         path.push(detour);
       }
     }
@@ -318,7 +319,7 @@ export class OcSystem {
 
       if (ocId === 'cat') {
         nameSpan.textContent = '橘猫';
-        tagSpan.textContent = 'PORCH';
+        tagSpan.textContent = 'DECK';
       } else {
         nameSpan.textContent = OC_PROFILES[ocId].name;
         tagSpan.textContent = OC_PROFILES[ocId].tag;
@@ -445,6 +446,7 @@ export class OcSystem {
         if (dist <= speed * dt + 0.04) {
           oc.root.position.x = nextPt.x;
           oc.root.position.z = nextPt.z;
+          oc.root.position.y = getCampGroundY(oc.root.position.x, oc.root.position.z);
           oc.path.shift();
           if (oc.path.length === 0) {
             oc.state = 'idle';
