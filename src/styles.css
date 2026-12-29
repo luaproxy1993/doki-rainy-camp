@@ -1,0 +1,747 @@
+/* Doki Deck Card 2 · 雨夜营地 — Warm Walnut / Parchment / Terracotta 0px Hard-Edge UI */
+:root {
+  --ui-black: #181310;
+  --ui-ink: #231b16;
+  --ui-panel: #1d1713;
+  --ui-gray: #e7dcc8;
+  --ui-gray-hi: #f2e9d8;
+  --ui-gray-mid: #d4c4a8;
+  --ui-gray-dim: #9e8d76;
+  --ui-red: #c84b28;
+  --ui-red-hi: #d97a2b;
+  --ui-red-fill: #9e351b;
+  --font-ui: "SF Pro Display", "Segoe UI", "PingFang SC", "Noto Sans SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+  border-radius: 0;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--ui-black);
+  color: var(--ui-gray-hi);
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+button, input {
+  font-family: inherit;
+  border-radius: 0;
+}
+
+button {
+  cursor: pointer;
+  border: none;
+  background: transparent;
+  color: inherit;
+  padding: 0;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.ui-ico {
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+/* ==================== 3D Canvas & Bubble Layer ==================== */
+#canvas-wrap {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  touch-action: none;
+}
+
+#canvas-wrap canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+#bubble-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 12;
+}
+
+.oc-bubble {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -100%);
+  max-width: 248px;
+  min-width: 110px;
+  background: var(--ui-gray);
+  color: var(--ui-black);
+  border: 2px solid var(--ui-black);
+  box-shadow: 3px 3px 0 rgba(24, 19, 16, 0.85);
+  padding: 0;
+  opacity: 0;
+  transition: opacity 0.22s ease;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.oc-bubble.is-visible {
+  opacity: 1;
+}
+
+.oc-bubble-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--ui-black);
+  color: var(--ui-gray-hi);
+  border-bottom: 2px solid var(--ui-red);
+  padding: 3px 7px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.oc-bubble-tag {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--ui-red-hi);
+  font-weight: 600;
+}
+
+.oc-bubble-text {
+  padding: 6px 8px 7px;
+  font-size: 12.5px;
+  line-height: 1.42;
+  font-weight: 500;
+  word-break: break-word;
+}
+
+.oc-bubble::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -8px;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 8px solid var(--ui-black);
+}
+
+.oc-bubble::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -5px;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 6px solid var(--ui-gray);
+  z-index: 1;
+}
+
+/* ==================== Top Hard-Edge HUD ==================== */
+.hud-top {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top));
+  left: 14px;
+  right: 14px;
+  z-index: 20;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.brand-box {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: stretch;
+  background: var(--ui-black);
+  border: 2px solid var(--ui-gray-mid);
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.55);
+}
+
+.brand-tag {
+  background: var(--ui-red);
+  color: var(--ui-gray-hi);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 6px 8px;
+  display: flex;
+  align-items: center;
+}
+
+.brand-title {
+  padding: 5px 10px;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--ui-gray-hi);
+  display: flex;
+  align-items: center;
+}
+
+.brand-sub {
+  padding: 5px 10px;
+  border-left: 2px solid var(--ui-ink);
+  background: var(--ui-gray);
+  color: var(--ui-black);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  display: flex;
+  align-items: center;
+}
+
+.hud-actions {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hud-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  background: var(--ui-black);
+  color: var(--ui-gray-hi);
+  border: 2px solid var(--ui-gray-mid);
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.5);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.hud-btn:hover {
+  background: var(--ui-gray);
+  color: var(--ui-black);
+}
+
+.hud-btn.is-active {
+  background: var(--ui-red);
+  border-color: var(--ui-gray-hi);
+  color: var(--ui-gray-hi);
+}
+
+/* ==================== Left Character Roster Strip ==================== */
+.roster-bar {
+  position: fixed;
+  top: calc(56px + env(safe-area-inset-top));
+  left: 14px;
+  z-index: 18;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  pointer-events: auto;
+}
+
+.roster-chip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 9px 4px 6px;
+  background: rgba(24, 19, 16, 0.92);
+  color: var(--ui-gray);
+  border: 2px solid #4a3c30;
+  border-left: 4px solid var(--ui-red);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.roster-chip:hover {
+  background: var(--ui-gray);
+  color: var(--ui-black);
+  border-color: var(--ui-black);
+  border-left-color: var(--ui-red);
+}
+
+.roster-chip.is-focused {
+  background: var(--ui-gray-hi);
+  color: var(--ui-black);
+  border-color: var(--ui-red);
+  border-left-color: var(--ui-red);
+}
+
+.roster-dot {
+  width: 7px;
+  height: 7px;
+  background: var(--ui-red-hi);
+  flex-shrink: 0;
+}
+
+.roster-loc {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--ui-gray-dim);
+  margin-left: auto;
+  padding-left: 6px;
+}
+
+.roster-chip.is-focused .roster-loc,
+.roster-chip:hover .roster-loc {
+  color: #5c493a;
+}
+
+/* ==================== Bottom Camera Vantage Keys ==================== */
+.hud-bottom {
+  position: fixed;
+  left: 50%;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 20;
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  background: var(--ui-black);
+  border: 2px solid var(--ui-gray-mid);
+  border-top: 3px solid var(--ui-red);
+  padding: 4px;
+  box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.65);
+  max-width: calc(100vw - 20px);
+}
+
+.cam-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  background: var(--ui-ink);
+  color: var(--ui-gray);
+  border: 1px solid #3c3027;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background 0.12s, color 0.12s;
+}
+
+.cam-key:hover {
+  background: var(--ui-gray-mid);
+  color: var(--ui-black);
+}
+
+.cam-key.is-active {
+  background: var(--ui-gray-hi);
+  color: var(--ui-black);
+  border-color: var(--ui-gray-hi);
+}
+
+.cam-num {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ui-red-hi);
+  font-weight: 700;
+}
+
+.cam-key.is-active .cam-num {
+  color: var(--ui-red);
+}
+
+/* ==================== Hard-Edge Drawers (Audio OPTIONS + Character Chat) ==================== */
+.panel-drawer,
+.chat-drawer {
+  position: fixed;
+  z-index: 30;
+  background: var(--ui-gray);
+  color: var(--ui-black);
+  border: 2px solid var(--ui-black);
+  box-shadow: 5px 5px 0 rgba(24, 19, 16, 0.85);
+}
+
+.panel-drawer {
+  top: calc(54px + env(safe-area-inset-top));
+  right: 14px;
+  width: 286px;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--ui-black);
+  color: var(--ui-gray-hi);
+  border-bottom: 2px solid var(--ui-red);
+  padding: 7px 10px;
+}
+
+.panel-head-title {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.panel-close {
+  width: 22px;
+  height: 22px;
+  background: var(--ui-ink);
+  color: var(--ui-gray-hi);
+  border: 1px solid var(--ui-gray-dim);
+  font-size: 15px;
+  line-height: 1;
+  font-weight: 700;
+}
+
+.panel-close:hover {
+  background: var(--ui-red);
+  border-color: var(--ui-red);
+}
+
+.panel-body {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.track-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--ui-gray-hi);
+  border: 2px solid var(--ui-black);
+  padding: 6px 8px;
+}
+
+.track-label {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--ui-red);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.track-name {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ui-black);
+}
+
+.track-ctrls {
+  display: flex;
+  gap: 3px;
+}
+
+.mini-key {
+  height: 26px;
+  min-width: 26px;
+  padding: 0 7px;
+  background: var(--ui-black);
+  color: var(--ui-gray-hi);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.mini-key.is-accent {
+  background: var(--ui-red);
+}
+
+.mini-key:hover {
+  background: var(--ui-ink);
+}
+
+.vol-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.vol-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ui-black);
+}
+
+.vol-val {
+  font-family: var(--font-mono);
+  color: var(--ui-red);
+}
+
+.seg-bar {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 3px;
+}
+
+.seg-cell {
+  height: 14px;
+  background: var(--ui-gray-mid);
+  border: 1.5px solid var(--ui-black);
+  cursor: pointer;
+}
+
+.seg-cell.is-on {
+  background: var(--ui-black);
+}
+
+.seg-cell.is-on.is-hi {
+  background: var(--ui-red);
+}
+
+/* ==================== Character Chat Drawer ==================== */
+.chat-drawer {
+  right: 14px;
+  bottom: calc(64px + env(safe-area-inset-bottom));
+  width: 332px;
+  max-width: calc(100vw - 28px);
+}
+
+.chat-head-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.chat-badge {
+  background: var(--ui-red);
+  color: var(--ui-gray-hi);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+}
+
+.chat-log {
+  max-height: 158px;
+  overflow-y: auto;
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  background: var(--ui-gray-hi);
+  border-bottom: 2px solid var(--ui-black);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.chat-msg {
+  font-size: 12.5px;
+  line-height: 1.45;
+  padding: 6px 8px;
+  border: 1.5px solid var(--ui-black);
+}
+
+.chat-msg.is-oc {
+  background: var(--ui-gray);
+  color: var(--ui-black);
+  align-self: flex-start;
+  max-width: 92%;
+}
+
+.chat-msg.is-user {
+  background: var(--ui-black);
+  color: var(--ui-gray-hi);
+  align-self: flex-end;
+  max-width: 88%;
+}
+
+.chat-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 7px 8px;
+  background: var(--ui-gray);
+  border-bottom: 2px solid var(--ui-black);
+}
+
+.quick-btn {
+  padding: 4px 7px;
+  background: var(--ui-gray-hi);
+  color: var(--ui-black);
+  border: 1.5px solid var(--ui-black);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.quick-btn:hover {
+  background: var(--ui-red);
+  color: var(--ui-gray-hi);
+  border-color: var(--ui-red);
+}
+
+.chat-form {
+  display: flex;
+  background: var(--ui-black);
+}
+
+.chat-input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 9px;
+  background: var(--ui-gray-hi);
+  color: var(--ui-black);
+  border: none;
+  font-size: 12.5px;
+  font-weight: 500;
+  outline: none;
+}
+
+.chat-input::placeholder {
+  color: #7c6b58;
+}
+
+.chat-send {
+  padding: 0 14px;
+  background: var(--ui-red);
+  color: var(--ui-gray-hi);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+
+.chat-send:hover {
+  background: var(--ui-red-hi);
+}
+
+/* ==================== Toast ==================== */
+.toast {
+  position: fixed;
+  top: calc(58px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  background: var(--ui-black);
+  color: var(--ui-gray-hi);
+  border: 2px solid var(--ui-red);
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+
+/* ==================== Mobile Portrait Responsive (390×844) ==================== */
+@media (max-width: 680px) {
+  .hud-top {
+    top: calc(10px + env(safe-area-inset-top));
+    left: 10px;
+    right: 10px;
+  }
+
+  .brand-tag {
+    display: none;
+  }
+
+  .brand-title {
+    padding: 5px 8px;
+    font-size: 13px;
+  }
+
+  .brand-sub {
+    padding: 5px 7px;
+    font-size: 10px;
+  }
+
+  .hud-btn {
+    height: 30px;
+    padding: 0 8px;
+    font-size: 11px;
+  }
+
+  .roster-bar {
+    top: calc(48px + env(safe-area-inset-top));
+    left: 10px;
+    right: 10px;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    gap: 4px;
+    overflow-x: auto;
+  }
+
+  .roster-chip {
+    flex: 1 1 0;
+    justify-content: center;
+    padding: 4px 5px;
+    font-size: 11px;
+    border-left-width: 3px;
+  }
+
+  .roster-loc {
+    display: none;
+  }
+
+  .hud-bottom {
+    left: 10px;
+    right: 10px;
+    transform: none;
+    max-width: none;
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    padding: 3px;
+    gap: 3px;
+    justify-content: space-between;
+  }
+
+  .cam-key {
+    flex: 1 1 0;
+    justify-content: center;
+    padding: 6px 3px;
+    font-size: 10.5px;
+    gap: 3px;
+  }
+
+  .cam-key .ui-ico {
+    display: none;
+  }
+
+  .cam-num {
+    font-size: 9.5px;
+  }
+
+  .panel-drawer {
+    top: calc(86px + env(safe-area-inset-top));
+    right: 10px;
+    width: calc(100vw - 20px);
+    max-width: 310px;
+  }
+
+  .chat-drawer {
+    left: 10px;
+    right: 10px;
+    width: auto;
+    bottom: calc(54px + env(safe-area-inset-bottom));
+  }
+
+  .chat-log {
+    max-height: 120px;
+  }
+
+  .oc-bubble {
+    max-width: 196px;
+  }
+
+  .oc-bubble-text {
+    font-size: 11.5px;
+    padding: 5px 7px;
+  }
+}

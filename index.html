@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>雨夜营地 · Doki Deck Card 2</title>
+  <meta name="description" content="Doki Deck 心动卡组 Card 2 — 雨夜松林营地 3D 纸片人陪伴与轻松扯皮 Demo" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23181310'/%3E%3Crect x='2' y='2' width='28' height='28' fill='none' stroke='%23c84b28' stroke-width='2'/%3E%3Cpath d='M16 6 L22 18 L18 18 L21 25 L11 25 L14 18 L10 18 Z' fill='%23e7dcc8'/%3E%3C/svg%3E" />
+</head>
+<body>
+  <div id="canvas-wrap"></div>
+  <div id="bubble-layer" aria-live="polite"></div>
+
+  <!-- Top Minimal Hard-Edge HUD -->
+  <header class="hud-top">
+    <div class="brand-box">
+      <span class="brand-tag">CARD 02</span>
+      <span class="brand-title">雨夜营地</span>
+      <span class="brand-sub" id="vantage-label">01 全景营地</span>
+    </div>
+    <div class="hud-actions">
+      <button class="hud-btn" id="btn-gather" title="招呼大家围炉烤火">
+        <span class="ico-slot" data-ico="fire"></span>
+        <span class="hud-btn-label" id="gather-label">围炉</span>
+      </button>
+      <button class="hud-btn" id="btn-audio" title="雨夜音景与 Lofi">
+        <span class="ico-slot" data-ico="music"></span>
+        <span class="hud-btn-label" id="audio-label">音景</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Floating Character Quick Roster (subtle top-left under brand on desktop, compact strip on mobile) -->
+  <aside class="roster-bar" id="roster-bar" aria-label="营地伙伴"></aside>
+
+  <!-- Compact Audio / OPTIONS Hard-Edge Drawer -->
+  <section class="panel-drawer hidden" id="audio-panel" aria-label="音景控制">
+    <div class="panel-head">
+      <span class="panel-head-title">OPTIONS · 营地音景</span>
+      <button class="panel-close" id="close-audio" aria-label="关闭">×</button>
+    </div>
+    <div class="panel-body">
+      <div class="track-row">
+        <div class="track-info">
+          <div class="track-label">LOFI TAPE</div>
+          <div class="track-name" id="track-name">Cold &amp; Rainy</div>
+        </div>
+        <div class="track-ctrls">
+          <button class="mini-key" id="btn-prev-track" aria-label="上一首">&lt;</button>
+          <button class="mini-key is-accent" id="btn-play-toggle">PLAY</button>
+          <button class="mini-key" id="btn-next-track" aria-label="下一首">&gt;</button>
+        </div>
+      </div>
+      <div class="vol-group" id="vol-music" data-channel="music">
+        <div class="vol-head"><span>LOFI 音乐</span><span class="vol-val">5/8</span></div>
+        <div class="seg-bar"></div>
+      </div>
+      <div class="vol-group" id="vol-fire" data-channel="fire">
+        <div class="vol-head"><span>篝火劈啪</span><span class="vol-val">6/8</span></div>
+        <div class="seg-bar"></div>
+      </div>
+      <div class="vol-group" id="vol-rain" data-channel="rain">
+        <div class="vol-head"><span>松林细雨</span><span class="vol-val">5/8</span></div>
+        <div class="seg-bar"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Compact Character Chat Drawer (opens when clicking an OC) -->
+  <section class="chat-drawer hidden" id="chat-drawer" aria-label="营地搭话">
+    <div class="panel-head">
+      <div class="chat-head-left">
+        <span class="chat-badge" id="chat-role">驿站夜班</span>
+        <span class="panel-head-title" id="chat-name">老周</span>
+      </div>
+      <button class="panel-close" id="close-chat" aria-label="关闭">×</button>
+    </div>
+    <div class="chat-log" id="chat-log"></div>
+    <div class="chat-quick" id="chat-quick"></div>
+    <form class="chat-form" id="chat-form">
+      <input type="text" id="chat-input" class="chat-input" placeholder="随便搭句话…" maxlength="80" autocomplete="off" />
+      <button type="submit" class="chat-send">发送</button>
+    </form>
+  </section>
+
+  <!-- Bottom Camera Vantage Keys (Hard-Edge LEVEL SELECT style) -->
+  <nav class="hud-bottom" id="camera-bar" aria-label="机位切换"></nav>
+
+  <!-- Toast Notice -->
+  <div class="toast hidden" id="toast"></div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
