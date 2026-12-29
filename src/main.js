@@ -77,6 +77,13 @@ window.addEventListener('resize', updateCameraProjection);
 
 // Build 3D Rainy Camp Scene + 4 OCs + Orange Cat
 const camp = buildCampScene(scene);
+window.__CAMP_READY__ = false;
+Promise.resolve(camp.ready).then(() => {
+  window.__CAMP_READY__ = true;
+}).catch((err) => {
+  console.error('Camp GLB load error:', err);
+  window.__CAMP_READY__ = true;
+});
 
 let activeVantageId = 'overview';
 let focusedOcId = 'zhou';

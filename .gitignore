@@ -5,3 +5,5 @@ qa/
 *.log
 .env
 .env.*
+raw_models/
+qa/ref3d_sheet.jpg

@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 
 function mulberry32(seed) {
   let a = seed >>> 0;
-  return function () {
+  return () => {
     a |= 0;
     a = (a + 0x6d2b79f5) | 0;
     let t = Math.imul(a ^ (a >>> 15), 1 | a);
@@ -11,17 +13,17 @@ function mulberry32(seed) {
   };
 }
 
-function makeCanvasTex(w, h, draw, repeat = [1, 1]) {
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
+function makeCanvasTex(w, h, draw, repeat = [1, 1], isColor = true) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
   draw(ctx, w, h);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeat[0], repeat[1]);
+  if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
   return tex;
 }
 
@@ -32,8 +34,8 @@ export const CAMERA_VANTAGES = [
     label: '全景营地',
     short: '全景',
     ico: 'panorama',
-    pos: new THREE.Vector3(0.4, 4.35, 10.6),
-    target: new THREE.Vector3(-0.1, 1.15, -1.1),
+    pos: new THREE.Vector3(0.45, 4.15, 10.2),
+    target: new THREE.Vector3(-0.1, 1.2, -1.1),
   },
   {
     id: 'campfire',
@@ -41,8 +43,8 @@ export const CAMERA_VANTAGES = [
     label: '篝火围炉',
     short: '篝火',
     ico: 'fire',
-    pos: new THREE.Vector3(2.85, 2.1, 4.65),
-    target: new THREE.Vector3(-0.1, 0.95, -0.15),
+    pos: new THREE.Vector3(2.95, 2.05, 4.55),
+    target: new THREE.Vector3(-0.05, 1.0, -0.1),
   },
   {
     id: 'porch',
@@ -50,8 +52,8 @@ export const CAMERA_VANTAGES = [
     label: '房车门廊',
     short: '门廊',
     ico: 'rv',
-    pos: new THREE.Vector3(-0.35, 2.25, 1.45),
-    target: new THREE.Vector3(-4.1, 1.25, -3.25),
+    pos: new THREE.Vector3(0.25, 2.2, 1.85),
+    target: new THREE.Vector3(-4.15, 1.3, -3.25),
   },
   {
     id: 'table',
@@ -59,7 +61,7 @@ export const CAMERA_VANTAGES = [
     label: '天幕木桌',
     short: '天幕',
     ico: 'table',
-    pos: new THREE.Vector3(1.15, 2.25, 2.85),
+    pos: new THREE.Vector3(1.15, 2.2, 2.75),
     target: new THREE.Vector3(4.55, 1.15, -1.95),
   },
   {
@@ -73,714 +75,593 @@ export const CAMERA_VANTAGES = [
   },
 ];
 
-export function buildCampScene(scene) {
-  const rand = mulberry32(20261229);
-
-  // Fog & Rainy Night Sky Dome
-  scene.fog = new THREE.FogExp2(0x15202e, 0.022);
-  scene.background = new THREE.Color(0x101a28);
-
-  const skyGeo = new THREE.SphereGeometry(65, 24, 16);
+function createRainySkyDome(scene) {
+  const skyGeo = new THREE.SphereGeometry(78, 40, 24);
+  const skyUniforms = {
+    uTime: { value: 0 },
+  };
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
-    uniforms: {
-      uTop: { value: new THREE.Color(0x101b2d) },
-      uMid: { value: new THREE.Color(0x1c2e44) },
-      uLow: { value: new THREE.Color(0x2a3b4e) },
-    },
+    uniforms: skyUniforms,
     vertexShader: `
-      varying vec3 vPos;
+      varying vec3 vWorldDir;
       void main() {
-        vPos = position;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldDir = normalize(wp.xyz);
+        gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
     fragmentShader: `
-      uniform vec3 uTop;
-      uniform vec3 uMid;
-      uniform vec3 uLow;
-      varying vec3 vPos;
+      uniform float uTime;
+      varying vec3 vWorldDir;
+
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+      float noise(vec2 p) {
+        vec2 i = floor(p); vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+          mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+      float fbm(vec2 p) {
+        float v = 0.0; float a = 0.5;
+        for (int i = 0; i < 4; i++) {
+          v += a * noise(p);
+          p = p * 2.03 + vec2(1.7, 9.2);
+          a *= 0.5;
+        }
+        return v;
+      }
+
       void main() {
-        float h = clamp(normalize(vPos).y, 0.0, 1.0);
-        vec3 col = mix(uLow, uMid, smoothstep(0.0, 0.25, h));
-        col = mix(col, uTop, smoothstep(0.25, 0.85, h));
+        vec3 d = normalize(vWorldDir);
+        float h = clamp(d.y, 0.0, 1.0);
+        vec3 zenith = vec3(0.045, 0.072, 0.135);
+        vec3 midSky = vec3(0.095, 0.138, 0.215);
+        vec3 horizon = vec3(0.165, 0.185, 0.235);
+        vec3 col = mix(horizon, midSky, smoothstep(0.0, 0.34, h));
+        col = mix(col, zenith, smoothstep(0.28, 0.88, h));
+
+        // Soft drifting rain clouds lit by pale moon break
+        vec2 cloudUv = d.xz / (h + 0.26) * 1.45 + vec2(uTime * 0.014, uTime * 0.008);
+        float c1 = fbm(cloudUv);
+        float c2 = fbm(cloudUv * 2.1 - vec2(uTime * 0.01, 0.0));
+        float cloud = smoothstep(0.36, 0.78, c1 * 0.65 + c2 * 0.35);
+        vec3 cloudCol = mix(vec3(0.07, 0.10, 0.16), vec3(0.24, 0.30, 0.42), smoothstep(0.18, 0.65, c2));
+        col = mix(col, cloudCol, cloud * smoothstep(0.02, 0.28, h) * 0.68);
+
+        // Subtle cool moonlit break behind the pine ridge (-Z, slightly left)
+        vec3 moonDir = normalize(vec3(-0.32, 0.34, -0.88));
+        float mGlow = pow(max(dot(d, moonDir), 0.0), 10.0);
+        col += vec3(0.32, 0.42, 0.58) * mGlow * 0.55;
+
+        // Warm distant campfire sky bounce near low horizon
+        float warmBounce = exp(-h * 7.5) * 0.14;
+        col += vec3(0.55, 0.32, 0.14) * warmBounce;
+
         gl_FragColor = vec4(col, 1.0);
       }
     `,
   });
-  const skyDome = new THREE.Mesh(skyGeo, skyMat);
-  scene.add(skyDome);
+  const sky = new THREE.Mesh(skyGeo, skyMat);
+  scene.add(sky);
+  return skyUniforms;
+}
 
-  // ==================== Restrained Architectural Lighting ====================
-  const hemi = new THREE.HemisphereLight(0x6382ad, 0x261e16, 0.78);
-  scene.add(hemi);
-
-  const moon = new THREE.DirectionalLight(0x8fb0de, 0.68);
-  moon.position.set(11, 18, 9);
-  moon.castShadow = true;
-  moon.shadow.mapSize.set(2048, 2048);
-  moon.shadow.camera.near = 2;
-  moon.shadow.camera.far = 42;
-  const d = 14;
-  moon.shadow.camera.left = -d;
-  moon.shadow.camera.right = d;
-  moon.shadow.camera.top = d;
-  moon.shadow.camera.bottom = -d;
-  moon.shadow.bias = -0.0004;
-  moon.shadow.normalBias = 0.03;
-  scene.add(moon);
-
-  // Hero Campfire Warm Point Light
-  const fireLight = new THREE.PointLight(0xff8433, 22, 18, 1.65);
-  fireLight.position.set(0, 0.95, 0);
-  fireLight.castShadow = true;
-  fireLight.shadow.mapSize.set(1024, 1024);
-  fireLight.shadow.bias = -0.0012;
-  fireLight.shadow.normalBias = 0.035;
-  scene.add(fireLight);
-
-  // NOMAD-09 Porch Warm Practical
-  const porchLight = new THREE.PointLight(0xffaa58, 9.5, 11, 1.7);
-  porchLight.position.set(-3.4, 2.35, -2.55);
-  scene.add(porchLight);
-
-  // Canopy Table Hanging Lantern Practical
-  const tableLight = new THREE.PointLight(0xffb566, 8.8, 10.5, 1.7);
-  tableLight.position.set(4.55, 2.25, -1.95);
-  scene.add(tableLight);
-
-  // ==================== Wet Pine-Needle Ground & Puddles ====================
-  const groundTex = makeCanvasTex(
-    512,
-    512,
-    (ctx, w, h) => {
-      ctx.fillStyle = '#25211c';
-      ctx.fillRect(0, 0, w, h);
-      for (let i = 0; i < 6500; i++) {
-        const x = rand() * w;
-        const y = rand() * h;
-        const r = 1 + rand() * 3.5;
-        const pick = rand();
-        if (pick < 0.45) ctx.fillStyle = 'rgba(48, 39, 29, 0.48)';
-        else if (pick < 0.78) ctx.fillStyle = 'rgba(28, 34, 24, 0.42)';
-        else ctx.fillStyle = 'rgba(72, 58, 43, 0.34)';
-        ctx.fillRect(x, y, r, r * 0.65);
-      }
-      // Fine pine needles
-      ctx.strokeStyle = 'rgba(84, 66, 44, 0.32)';
-      ctx.lineWidth = 1;
-      for (let i = 0; i < 900; i++) {
-        const x = rand() * w;
-        const y = rand() * h;
-        const a = rand() * Math.PI * 2;
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x + Math.cos(a) * 7, y + Math.sin(a) * 7);
-        ctx.stroke();
-      }
+function createReflectivePuddles(scene) {
+  // Real-time planar Reflector inspired by Isle of the Dead's Styx water shader,
+  // masked into organic rain puddles with live concentric raindrop ripples!
+  const puddleGeo = new THREE.PlaneGeometry(18, 16);
+  const customShader = {
+    name: 'CampPuddleReflectorShader',
+    uniforms: {
+      color: { value: new THREE.Color(0x9cb4cc) },
+      tDiffuse: { value: null },
+      textureMatrix: { value: new THREE.Matrix4() },
+      uTime: { value: 0 },
     },
-    [9, 9]
-  );
+    vertexShader: /* glsl */ `
+      uniform mat4 textureMatrix;
+      varying vec4 vUv;
+      varying vec3 vWorldPos;
+      void main() {
+        vUv = textureMatrix * vec4(position, 1.0);
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 color;
+      uniform sampler2D tDiffuse;
+      uniform float uTime;
+      varying vec4 vUv;
+      varying vec3 vWorldPos;
 
-  const ground = new THREE.Mesh(
-    new THREE.CircleGeometry(28, 64),
-    new THREE.MeshStandardMaterial({
-      map: groundTex,
-      roughness: 0.76,
-      metalness: 0.08,
-    })
-  );
-  ground.rotation.x = -Math.PI / 2;
-  ground.receiveShadow = true;
-  scene.add(ground);
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+      float noise(vec2 p) {
+        vec2 i = floor(p); vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+          mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
 
-  // Warm gravel clearing pad around campfire + trail
-  const gravelMat = new THREE.MeshStandardMaterial({
-    color: 0x3b342c,
-    roughness: 0.82,
-    metalness: 0.06,
+      float puddleBlob(vec2 p, vec2 c, vec2 rad) {
+        vec2 d = (p - c) / rad;
+        float n = (noise(p * 1.15 + c) - 0.5) * 0.42;
+        return 1.0 - smoothstep(0.55, 1.0, length(d) + n);
+      }
+
+      float rainRing(vec2 p, vec2 center, float speed, float offset) {
+        float phase = fract(uTime * speed + offset);
+        float dist = length(p - center);
+        float radius = phase * 0.95;
+        float ring = exp(-pow((dist - radius) * 24.0, 2.0));
+        return ring * (1.0 - phase) * smoothstep(0.0, 0.12, phase);
+      }
+
+      void main() {
+        vec2 p = vWorldPos.xz;
+
+        // Organic rain puddles placed in front of campfire, porch trail, and canopy edge
+        float m = 0.0;
+        m = max(m, puddleBlob(p, vec2(-0.55, 3.85), vec2(2.6, 1.65)));
+        m = max(m, puddleBlob(p, vec2(2.65, 2.55), vec2(1.95, 1.35)));
+        m = max(m, puddleBlob(p, vec2(-3.35, 1.65), vec2(1.75, 1.25)));
+        m = max(m, puddleBlob(p, vec2(1.25, -3.15), vec2(1.85, 1.25)));
+        m = max(m, puddleBlob(p, vec2(4.65, 1.35), vec2(1.55, 1.05)));
+
+        // Exclude dry campfire stone pit & RV footprint
+        float dryFire = smoothstep(1.25, 1.85, length(p));
+        m *= dryFire;
+
+        if (m < 0.03) discard;
+
+        // Live raindrop ripples
+        float rip = 0.0;
+        rip += rainRing(p, vec2(-0.6, 3.7), 0.52, 0.10);
+        rip += rainRing(p, vec2(-1.3, 4.1), 0.61, 0.48);
+        rip += rainRing(p, vec2(0.4, 3.5), 0.47, 0.77);
+        rip += rainRing(p, vec2(2.5, 2.6), 0.58, 0.23);
+        rip += rainRing(p, vec2(3.1, 2.2), 0.49, 0.65);
+        rip += rainRing(p, vec2(-3.2, 1.7), 0.55, 0.34);
+        rip += rainRing(p, vec2(1.3, -3.1), 0.50, 0.82);
+
+        float micro = sin(p.x * 9.0 + uTime * 2.2) * cos(p.y * 9.5 - uTime * 1.9) * 0.004;
+        vec4 proj = vUv;
+        float distAmt = (rip * 0.055 + micro) * proj.w;
+        proj.x += distAmt * 1.15;
+        proj.y += distAmt * 0.85;
+
+        vec3 refl = texture2DProj(tDiffuse, proj).rgb;
+
+        // Fresnel boosts reflection at grazing angles, dark wet depth underneath
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        float fresnel = clamp(0.32 + 0.68 * pow(1.0 - max(viewDir.y, 0.0), 3.0), 0.0, 1.0);
+
+        vec3 darkPool = vec3(0.035, 0.052, 0.075);
+        vec3 col = mix(darkPool, refl * color * 1.08, fresnel * 0.88);
+        col += vec3(0.65, 0.76, 0.92) * rip * 0.24;
+
+        float alpha = smoothstep(0.03, 0.42, m) * (0.62 + fresnel * 0.32);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  };
+
+  const reflector = new Reflector(puddleGeo, {
+    clipBias: 0.003,
+    textureWidth: 384,
+    textureHeight: 384,
+    color: 0x8ea4bc,
+    shader: customShader,
   });
-  const clearingPad = new THREE.Mesh(new THREE.CircleGeometry(4.1, 36), gravelMat);
-  clearingPad.rotation.x = -Math.PI / 2;
-  clearingPad.position.y = 0.008;
-  clearingPad.receiveShadow = true;
-  scene.add(clearingPad);
+  reflector.rotation.x = -Math.PI / 2;
+  reflector.position.set(0.3, 0.014, 0.5);
+  reflector.material.transparent = true;
+  reflector.material.depthWrite = false;
+  reflector.renderOrder = 2;
+  scene.add(reflector);
+  return reflector;
+}
 
-  // Stepping gravel stones leading from RV porch to campfire and trail
-  const stonePoints = [
-    [-2.7, -2.1], [-2.1, -1.5], [-1.5, -1.0],
-    [1.7, -0.7], [2.4, -1.1], [3.1, -1.5],
-    [0.2, 2.4], [0.5, 3.3], [0.9, 4.2], [1.4, 5.2],
+function createDriftingMist(scene) {
+  const group = new THREE.Group();
+  const uniformsList = [];
+  const vert = `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `;
+  const frag = `
+    uniform float uTime;
+    uniform float uSeed;
+    uniform float uOpacity;
+    uniform vec3 uColor;
+    varying vec2 vUv;
+
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float noise(vec2 p) {
+      vec2 i = floor(p); vec2 f = fract(p);
+      vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(
+        mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+        mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+        u.y
+      );
+    }
+
+    void main() {
+      vec2 c = vUv * 2.0 - 1.0;
+      float radial = exp(-dot(c, c) * 2.8);
+      float n = noise(vUv * 4.2 + vec2(uTime * 0.06 + uSeed, uTime * 0.03));
+      float a = radial * smoothstep(0.24, 0.86, n) * uOpacity;
+      if (a < 0.005) discard;
+      gl_FragColor = vec4(uColor, a);
+    }
+  `;
+
+  const patches = [
+    [-9.5, 0.85, -7.5, 16, 12, 0.16, 0x5c7291],
+    [9.5, 0.9, -8.5, 16, 12, 0.15, 0x5c7291],
+    [0.0, 1.15, -10.5, 22, 13, 0.17, 0x627796],
+    [-11.0, 0.7, 3.0, 14, 11, 0.12, 0x556a86],
+    [11.5, 0.75, 2.5, 14, 11, 0.12, 0x556a86],
+    [0.0, 0.55, -3.8, 12, 8, 0.09, 0x8b735c],
   ];
-  const stepGeo = new THREE.CylinderGeometry(0.32, 0.35, 0.016, 12);
-  stonePoints.forEach(([x, z], idx) => {
-    const s = new THREE.Mesh(stepGeo, gravelMat);
-    s.position.set(x, 0.012, z);
-    s.scale.set(0.85 + (idx % 3) * 0.18, 1, 0.75 + ((idx + 1) % 3) * 0.15);
-    s.rotation.y = rand() * Math.PI;
-    s.receiveShadow = true;
-    scene.add(s);
+
+  patches.forEach(([x, y, z, w, d, op, colHex], idx) => {
+    const geo = new THREE.PlaneGeometry(w, d);
+    geo.rotateX(-Math.PI / 2);
+    const u = {
+      uTime: { value: 0 },
+      uSeed: { value: idx * 3.17 },
+      uOpacity: { value: op },
+      uColor: { value: new THREE.Color(colHex) },
+    };
+    uniformsList.push(u);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: u,
+      vertexShader: vert,
+      fragmentShader: frag,
+      transparent: true,
+      depthWrite: false,
+    });
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    group.add(m);
   });
 
-  // Reflective Wet Rain Puddles + Animated Ripple Rings
-  const puddleMat = new THREE.MeshStandardMaterial({
-    color: 0x1a222d,
-    roughness: 0.08,
-    metalness: 0.65,
-    transparent: true,
-    opacity: 0.72,
-  });
-  const puddleSpecs = [
-    { x: -1.9, z: 2.35, rx: 1.05, rz: 0.62, rot: 0.35 },
-    { x: 2.75, z: 1.75, rx: 0.92, rz: 0.56, rot: -0.4 },
-    { x: -0.4, z: -3.2, rx: 1.2, rz: 0.58, rot: 0.15 },
-    { x: 1.65, z: 3.65, rx: 0.78, rz: 0.45, rot: 0.6 },
-  ];
-  const ripples = [];
-  const rippleGeo = new THREE.RingGeometry(0.06, 0.085, 24);
-  puddleSpecs.forEach((p, idx) => {
-    const mesh = new THREE.Mesh(new THREE.CircleGeometry(1, 24), puddleMat);
-    mesh.rotation.x = -Math.PI / 2;
-    mesh.rotation.z = p.rot;
-    mesh.scale.set(p.rx, p.rz, 1);
-    mesh.position.set(p.x, 0.016, p.z);
-    mesh.receiveShadow = true;
-    scene.add(mesh);
+  scene.add(group);
+  return {
+    update(t) {
+      for (const u of uniformsList) u.uTime.value = t;
+    },
+  };
+}
 
-    // 2 expanding ripple rings per puddle
-    for (let k = 0; k < 2; k++) {
-      const rMat = new THREE.MeshBasicMaterial({
-        color: 0x9ab4d4,
-        transparent: true,
-        opacity: 0.35,
-        depthWrite: false,
-      });
-      const rMesh = new THREE.Mesh(rippleGeo, rMat);
-      rMesh.rotation.x = -Math.PI / 2;
-      rMesh.position.set(p.x + (k - 0.5) * 0.35, 0.022, p.z + (k - 0.5) * 0.2);
-      scene.add(rMesh);
-      ripples.push({ mesh: rMesh, mat: rMat, phase: (idx * 0.37 + k * 0.5) % 1 });
+
+function addInstancedGlb(scene, root, transforms, castShadow = true) {
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root);
+  const center = new THREE.Vector3();
+  box.getCenter(center);
+  const baseOffset = new THREE.Matrix4().makeTranslation(-center.x, -box.min.y, -center.z);
+
+  const meshes = [];
+  root.traverse((child) => {
+    if (child.isMesh) {
+      meshes.push(child);
     }
   });
 
-  // ==================== ZONE 1: CAMPFIRE CORE (0, 0, 0) ====================
-  const fireGroup = new THREE.Group();
-  scene.add(fireGroup);
+  const dummy = new THREE.Object3D();
+  const mat4 = new THREE.Matrix4();
 
-  const rockMat = new THREE.MeshStandardMaterial({ color: 0x4b4743, roughness: 0.92 });
-  const rockGeo = new THREE.DodecahedronGeometry(0.24, 1);
-  for (let i = 0; i < 14; i++) {
-    const ang = (i / 14) * Math.PI * 2;
-    const rad = 0.82 + (rand() - 0.5) * 0.08;
-    const rock = new THREE.Mesh(rockGeo, rockMat);
-    rock.position.set(Math.cos(ang) * rad, 0.11, Math.sin(ang) * rad);
-    rock.scale.set(0.95 + rand() * 0.45, 0.58 + rand() * 0.32, 0.85 + rand() * 0.4);
-    rock.rotation.set(rand(), rand() * Math.PI, rand());
-    rock.castShadow = true;
-    rock.receiveShadow = true;
-    fireGroup.add(rock);
+  for (const m of meshes) {
+    const localToRoot = new THREE.Matrix4().multiplyMatrices(baseOffset, m.matrixWorld);
+    const mat = m.material;
+    const im = new THREE.InstancedMesh(m.geometry, mat, transforms.length);
+    im.castShadow = castShadow;
+    im.receiveShadow = true;
+    transforms.forEach((tr, i) => {
+      dummy.position.set(tr.x, tr.y, tr.z);
+      dummy.rotation.set(0, tr.rotY, 0);
+      dummy.scale.setScalar(tr.scale);
+      dummy.updateMatrix();
+      mat4.multiplyMatrices(dummy.matrix, localToRoot);
+      im.setMatrixAt(i, mat4);
+    });
+    im.instanceMatrix.needsUpdate = true;
+    scene.add(im);
   }
+}
 
-  // Glowing ember charcoal bed
-  const emberMat = new THREE.MeshStandardMaterial({
-    color: 0x2a140a,
-    emissive: 0xff4c12,
-    emissiveIntensity: 1.8,
-    roughness: 0.9,
+function normalizeAndGround(root, targetScale, rotY = 0) {
+  const wrapper = new THREE.Group();
+  const clone = root.clone(true);
+  clone.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+      if (child.material) {
+        const mats = Array.isArray(child.material) ? child.material : [child.material];
+        mats.forEach((m) => {
+          if (m.roughness !== undefined) {
+            m.roughness = Math.min(0.95, Math.max(0.22, m.roughness * 0.92));
+          }
+          m.envMapIntensity = 0.85;
+        });
+      }
+    }
   });
-  const emberBed = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.74, 0.1, 18), emberMat);
-  emberBed.position.y = 0.05;
-  fireGroup.add(emberBed);
+  clone.scale.setScalar(targetScale);
+  clone.rotation.y = rotY;
+  clone.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(clone);
+  const center = new THREE.Vector3();
+  box.getCenter(center);
+  // Center X/Z around wrapper origin and snap bottom exactly to y = 0
+  clone.position.set(-center.x, -box.min.y, -center.z);
+  wrapper.add(clone);
+  return wrapper;
+}
 
-  // Crossed firewood logs
-  const logMat = new THREE.MeshStandardMaterial({ color: 0x3b271a, roughness: 0.92 });
-  const logGeo = new THREE.CylinderGeometry(0.075, 0.09, 1.05, 8);
-  for (let i = 0; i < 5; i++) {
-    const log = new THREE.Mesh(logGeo, logMat);
-    const ang = (i / 5) * Math.PI * 2 + 0.3;
-    log.position.set(Math.cos(ang) * 0.16, 0.24, Math.sin(ang) * 0.16);
-    log.rotation.z = 0.92;
-    log.rotation.y = ang;
-    log.castShadow = true;
-    fireGroup.add(log);
-  }
+export function buildCampScene(scene) {
+  const rand = mulberry32(20261229);
 
-  // Iron Tripod + Hanging Kettle
-  const ironMat = new THREE.MeshStandardMaterial({ color: 0x252423, roughness: 0.55, metalness: 0.75 });
-  const poleGeo = new THREE.CylinderGeometry(0.018, 0.022, 1.85, 6);
-  for (let i = 0; i < 3; i++) {
-    const ang = (i / 3) * Math.PI * 2 + 0.4;
-    const pole = new THREE.Mesh(poleGeo, ironMat);
-    pole.position.set(Math.cos(ang) * 0.44, 0.85, Math.sin(ang) * 0.44);
-    pole.lookAt(0, 1.62, 0);
-    pole.rotateX(Math.PI / 2);
-    pole.castShadow = true;
-    fireGroup.add(pole);
-  }
-  const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.58, 6), ironMat);
-  chain.position.set(0, 1.32, 0);
-  fireGroup.add(chain);
-  const kettle = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), ironMat);
-  kettle.scale.set(1.15, 0.82, 1.15);
-  kettle.position.set(0, 0.98, 0);
-  kettle.castShadow = true;
-  fireGroup.add(kettle);
+  // ==================== Atmospheric Night Sky & Fog ====================
+  scene.background = new THREE.Color(0x0c1320);
+  scene.fog = new THREE.FogExp2(0x131d2c, 0.022);
+  const skyUniforms = createRainySkyDome(scene);
 
-  // Layered Stylized Animated Flame Tongues
-  const flameTex = makeCanvasTex(128, 192, (ctx, w, h) => {
-    const grad = ctx.createRadialGradient(w * 0.5, h * 0.76, 4, w * 0.5, h * 0.52, w * 0.46);
-    grad.addColorStop(0, 'rgba(255, 248, 210, 1)');
-    grad.addColorStop(0.32, 'rgba(255, 168, 48, 0.95)');
-    grad.addColorStop(0.68, 'rgba(225, 74, 22, 0.65)');
-    grad.addColorStop(1, 'rgba(180, 30, 0, 0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.moveTo(w * 0.5, h * 0.08);
-    ctx.quadraticCurveTo(w * 0.92, h * 0.55, w * 0.72, h * 0.92);
-    ctx.quadraticCurveTo(w * 0.5, h * 0.98, w * 0.28, h * 0.92);
-    ctx.quadraticCurveTo(w * 0.08, h * 0.55, w * 0.5, h * 0.08);
-    ctx.fill();
+  // ==================== Cinema Lighting Rig ====================
+  // Cool rainy-night moonlight dome + dark damp earth bounce
+  const hemi = new THREE.HemisphereLight(0x7c9bc6, 0x201c18, 1.05);
+  scene.add(hemi);
+
+  // Pale blue-silver moon rim light from behind-left pines
+  const moon = new THREE.DirectionalLight(0x8bb0de, 0.85);
+  moon.position.set(-14, 18, -16);
+  moon.castShadow = true;
+  moon.shadow.mapSize.set(1024, 1024);
+  moon.shadow.camera.near = 2;
+  moon.shadow.camera.far = 48;
+  const sd = 17;
+  moon.shadow.camera.left = -sd;
+  moon.shadow.camera.right = sd;
+  moon.shadow.camera.top = sd;
+  moon.shadow.camera.bottom = -sd;
+  moon.shadow.bias = -0.0005;
+  moon.shadow.normalBias = 0.03;
+  scene.add(moon);
+
+  // Gentle front fill so anime OCs & sculpted GLB faces stay readable in the rain
+  const frontFill = new THREE.DirectionalLight(0x8aa0be, 0.48);
+  frontFill.position.set(6, 9, 16);
+  scene.add(frontFill);
+
+  // ==================== High-Detail Wet Forest Ground ====================
+  const groundAlbedo = makeCanvasTex(1024, 1024, (ctx, w, h) => {
+    ctx.fillStyle = '#1b201c';
+    ctx.fillRect(0, 0, w, h);
+    // Layered damp soil & moss patches
+    for (let i = 0; i < 650; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      const r = 12 + rand() * 58;
+      const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+      const tone = rand();
+      if (tone < 0.35) {
+        g.addColorStop(0, 'rgba(38, 48, 34, 0.34)');
+      } else if (tone < 0.7) {
+        g.addColorStop(0, 'rgba(46, 36, 26, 0.36)');
+      } else {
+        g.addColorStop(0, 'rgba(20, 24, 28, 0.42)');
+      }
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Fine wet gravel specks & fallen pine needles
+    for (let i = 0; i < 9500; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      if (i % 3 === 0) {
+        ctx.strokeStyle = rand() > 0.45 ? 'rgba(64,46,30,0.52)' : 'rgba(38,54,36,0.48)';
+        ctx.lineWidth = 1.2;
+        const a = rand() * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + Math.cos(a) * (4 + rand() * 6), y + Math.sin(a) * (4 + rand() * 6));
+        ctx.stroke();
+      } else {
+        const s = 1 + rand() * 2.5;
+        ctx.fillStyle = rand() > 0.5 ? 'rgba(72,68,62,0.32)' : 'rgba(18,22,20,0.45)';
+        ctx.fillRect(x, y, s, s);
+      }
+    }
+  }, [11, 11], true);
+
+  const groundRough = makeCanvasTex(512, 512, (ctx, w, h) => {
+    ctx.fillStyle = '#999999';
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 420; i++) {
+      const x = rand() * w;
+      const y = rand() * h;
+      const r = 10 + rand() * 44;
+      const wet = rand() > 0.45;
+      const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+      g.addColorStop(0, wet ? 'rgba(30,30,30,0.75)' : 'rgba(215,215,215,0.55)');
+      g.addColorStop(1, 'rgba(128,128,128,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }, [11, 11], false);
+
+  const groundGeo = new THREE.CircleGeometry(46, 64);
+  groundGeo.rotateX(-Math.PI / 2);
+  const groundMat = new THREE.MeshStandardMaterial({
+    map: groundAlbedo,
+    roughnessMap: groundRough,
+    bumpMap: groundRough,
+    bumpScale: 0.08,
+    roughness: 0.72,
+    metalness: 0.12,
   });
-  const flameMat = new THREE.MeshBasicMaterial({
-    map: flameTex,
+  const ground = new THREE.Mesh(groundGeo, groundMat);
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  // Subtle compacted gravel clearing apron around campfire & RV
+  const clearingMat = new THREE.MeshStandardMaterial({
+    color: 0x352e27,
+    roughnessMap: groundRough,
+    roughness: 0.65,
+    metalness: 0.08,
     transparent: true,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    side: THREE.DoubleSide,
+    opacity: 0.55,
   });
+  const clearingDisc = new THREE.Mesh(new THREE.CircleGeometry(6.8, 48), clearingMat);
+  clearingDisc.rotation.x = -Math.PI / 2;
+  clearingDisc.position.set(0.0, 0.005, -0.4);
+  clearingDisc.receiveShadow = true;
+  scene.add(clearingDisc);
+
+  // ==================== Real-Time Reflective Puddles & Mist ====================
+  const puddleReflector = createReflectivePuddles(scene);
+  const driftingMist = createDriftingMist(scene);
+
+  // ==================== ZONE 1: CAMPFIRE DYNAMIC LIGHT, FLAMES & SPARKS ====================
+  const fireLight = new THREE.PointLight(0xff8c38, 28, 17.5, 1.55);
+  fireLight.position.set(0, 1.05, 0);
+  fireLight.castShadow = false;
+  fireLight.shadow.mapSize.set(1024, 1024);
+  fireLight.shadow.bias = -0.001;
+  scene.add(fireLight);
+
+  const fireBounce = new THREE.PointLight(0xff6b24, 8.5, 7.5, 1.8);
+  fireBounce.position.set(0, 0.35, 0);
+  scene.add(fireBounce);
+
+  // Glowing ember bed right inside the GLB campfire pit
+  const emberMat = new THREE.MeshStandardMaterial({
+    color: 0x3a1408,
+    emissive: 0xff5a18,
+    emissiveIntensity: 2.0,
+    roughness: 0.85,
+  });
+  const emberBed = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 0.09, 16), emberMat);
+  emberBed.position.set(0, 0.08, 0);
+  scene.add(emberBed);
+
+  // Multi-layered soft animated flame tongues
+  const flameTex = makeCanvasTex(128, 128, (ctx, w, h) => {
+    const g = ctx.createRadialGradient(w * 0.5, h * 0.66, 4, w * 0.5, h * 0.52, w * 0.44);
+    g.addColorStop(0, 'rgba(255, 252, 224, 1)');
+    g.addColorStop(0.28, 'rgba(255, 182, 68, 0.92)');
+    g.addColorStop(0.62, 'rgba(236, 86, 22, 0.52)');
+    g.addColorStop(1, 'rgba(180, 32, 8, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  }, [1, 1], true);
+
   const flames = [];
-  for (let i = 0; i < 4; i++) {
-    const f = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.96), flameMat);
-    f.position.set((i - 1.5) * 0.07, 0.48, (i % 2 === 0 ? 1 : -1) * 0.06);
-    f.rotation.y = (i / 4) * Math.PI;
-    fireGroup.add(f);
-    flames.push({ mesh: f, baseScale: 0.85 + (i % 2) * 0.22, phase: i * 1.7 });
+  for (let i = 0; i < 6; i++) {
+    const fm = new THREE.SpriteMaterial({
+      map: flameTex,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const sp = new THREE.Sprite(fm);
+    const baseScale = 0.52 + (i % 3) * 0.22;
+    sp.position.set((rand() - 0.5) * 0.22, 0.38 + (i % 3) * 0.12, (rand() - 0.5) * 0.22);
+    sp.scale.set(baseScale, baseScale * 1.45, 1);
+    scene.add(sp);
+    flames.push({ mesh: sp, baseScale, phase: i * 1.15 });
   }
 
-  // Rising Fire Ember Sparks (50 particles)
-  const sparkCount = 50;
+  // Rising campfire sparks
+  const sparkCount = 46;
   const sparkPos = new Float32Array(sparkCount * 3);
   const sparkMeta = [];
   for (let i = 0; i < sparkCount; i++) {
-    const phase = rand();
     sparkMeta.push({
+      y: 0.25 + rand() * 3.0,
+      speed: 0.55 + rand() * 0.85,
+      radius: 0.08 + rand() * 0.34,
       angle: rand() * Math.PI * 2,
-      radius: 0.1 + rand() * 0.42,
-      speed: 0.45 + rand() * 0.65,
-      swirl: (rand() - 0.5) * 1.4,
-      y: phase * 3.2,
+      swirl: (rand() - 0.5) * 1.8,
     });
-    sparkPos[i * 3] = 0;
-    sparkPos[i * 3 + 1] = phase * 3.2;
-    sparkPos[i * 3 + 2] = 0;
   }
   const sparkGeo = new THREE.BufferGeometry();
   sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
-  const sparkTex = makeCanvasTex(32, 32, (ctx, w, h) => {
-    const g = ctx.createRadialGradient(w / 2, h / 2, 1, w / 2, h / 2, w / 2);
-    g.addColorStop(0, 'rgba(255, 248, 210, 1)');
-    g.addColorStop(0.4, 'rgba(255, 165, 60, 0.85)');
-    g.addColorStop(1, 'rgba(255, 90, 10, 0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
-  });
   const sparkMat = new THREE.PointsMaterial({
-    map: sparkTex,
-    color: 0xffb357,
-    size: 0.14,
+    color: 0xffc66e,
+    size: 0.075,
     transparent: true,
     opacity: 0.92,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
-  const sparkPoints = new THREE.Points(sparkGeo, sparkMat);
-  scene.add(sparkPoints);
+  scene.add(new THREE.Points(sparkGeo, sparkMat));
 
-  // 3 Log Stump Seats + 2 Folding Camp Chairs around Campfire
-  const barkMat = new THREE.MeshStandardMaterial({ color: 0x3f2d21, roughness: 0.92 });
-  const woodTopMat = new THREE.MeshStandardMaterial({ color: 0x8a6948, roughness: 0.82 });
-  const stumpPositions = [
-    [-1.85, 0.35],
-    [1.75, 0.85],
-    [-0.75, 1.95],
-  ];
-  stumpPositions.forEach(([x, z], i) => {
-    const h = 0.42 + (i % 2) * 0.05;
-    const stump = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.27, 0.31, h, 12),
-      [barkMat, woodTopMat, barkMat]
-    );
-    stump.position.set(x, h / 2, z);
-    stump.castShadow = true;
-    stump.receiveShadow = true;
-    scene.add(stump);
-  });
+  // ==================== Practical Warm Zone Lights (RV Porch & Canopy Lantern) ====================
+  // Warm amber porch light under the NOMAD-09 RV awning
+  const porchLight = new THREE.PointLight(0xffb562, 16, 10.5, 1.6);
+  porchLight.position.set(-3.3, 2.35, -2.05);
+  scene.add(porchLight);
 
-  function makeCampChair(x, z, rotY) {
-    const g = new THREE.Group();
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0x2c2825, roughness: 0.5, metalness: 0.55 });
-    const canvasMat = new THREE.MeshStandardMaterial({ color: 0xb99d77, roughness: 0.88 });
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.05, 0.48), canvasMat);
-    seat.position.set(0, 0.42, 0);
-    seat.castShadow = true;
-    g.add(seat);
-    const back = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.52, 0.05), canvasMat);
-    back.position.set(0, 0.68, -0.22);
-    back.rotation.x = -0.18;
-    back.castShadow = true;
-    g.add(back);
-    const legGeo = new THREE.CylinderGeometry(0.014, 0.014, 0.48, 6);
-    [[-0.24, -0.2], [0.24, -0.2], [-0.24, 0.2], [0.24, 0.2]].forEach(([lx, lz]) => {
-      const leg = new THREE.Mesh(legGeo, frameMat);
-      leg.position.set(lx, 0.22, lz);
-      g.add(leg);
-    });
-    g.position.set(x, 0, z);
-    g.rotation.y = rotY;
-    scene.add(g);
-  }
-  makeCampChair(1.95, -0.95, -2.25);
-  makeCampChair(-1.35, -1.65, 0.72);
+  // Subtle warm interior window glow from RV cabin
+  const rvCabinGlow = new THREE.PointLight(0xffa44c, 7.5, 6.8, 1.8);
+  rvCabinGlow.position.set(-4.65, 1.85, -3.55);
+  scene.add(rvCabinGlow);
 
-  // ==================== ZONE 2: NOMAD-09 RV OUTER PORCH ====================
-  const rv = new THREE.Group();
-  rv.position.set(-4.85, 0, -4.05);
-  rv.rotation.y = 0.52;
-  scene.add(rv);
+  // Warm brass oil lantern light on the canopy walnut table
+  const lanternLight = new THREE.PointLight(0xffbe68, 15.5, 10.5, 1.55);
+  lanternLight.position.set(4.55, 1.65, -2.0);
+  scene.add(lanternLight);
 
-  const rvHullMat = new THREE.MeshStandardMaterial({ color: 0x26292d, roughness: 0.58, metalness: 0.35 });
-  const rvTrimMat = new THREE.MeshStandardMaterial({ color: 0x17181b, roughness: 0.72, metalness: 0.25 });
-  const rvAccentMat = new THREE.MeshStandardMaterial({ color: 0xc84b28, roughness: 0.55 });
-  const tireMat = new THREE.MeshStandardMaterial({ color: 0x141517, roughness: 0.92 });
-  const rimMat = new THREE.MeshStandardMaterial({ color: 0x62666c, roughness: 0.4, metalness: 0.7 });
-
-  // Main Expedition Cabin Box
-  const cabin = new THREE.Mesh(new THREE.BoxGeometry(6.2, 2.35, 2.45), rvHullMat);
-  cabin.position.set(-0.3, 1.85, 0);
-  cabin.castShadow = true;
-  cabin.receiveShadow = true;
-  rv.add(cabin);
-
-  // Front Driving Cab
-  const cab = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.95, 2.32), rvHullMat);
-  cab.position.set(3.5, 1.62, 0);
-  cab.castShadow = true;
-  rv.add(cab);
-
-  // Lower rocker skirt + terracotta Nomad stripe
-  const skirt = new THREE.Mesh(new THREE.BoxGeometry(7.7, 0.42, 2.48), rvTrimMat);
-  skirt.position.set(0.45, 0.82, 0);
-  rv.add(skirt);
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(6.24, 0.08, 2.49), rvAccentMat);
-  stripe.position.set(-0.3, 1.15, 0);
-  rv.add(stripe);
-
-  // Roof Rack & Solar Panels
-  const rack = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.14, 2.1), rvTrimMat);
-  rack.position.set(-0.3, 3.08, 0);
-  rv.add(rack);
-  const solarMat = new THREE.MeshStandardMaterial({ color: 0x1b2434, roughness: 0.25, metalness: 0.65 });
-  const solar = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.06, 1.65), solarMat);
-  solar.position.set(-0.6, 3.17, 0);
-  rv.add(solar);
-
-  // 4 Chunky Off-road Wheels
-  const wheelGeo = new THREE.CylinderGeometry(0.48, 0.48, 0.36, 18);
-  const hubGeo = new THREE.CylinderGeometry(0.24, 0.24, 0.38, 12);
-  [[-1.85, 1.15], [-1.85, -1.15], [2.75, 1.15], [2.75, -1.15]].forEach(([wx, wz]) => {
-    const w = new THREE.Mesh(wheelGeo, tireMat);
-    w.rotation.x = Math.PI / 2;
-    w.position.set(wx, 0.48, wz);
-    w.castShadow = true;
-    rv.add(w);
-    const hub = new THREE.Mesh(hubGeo, rimMat);
-    hub.rotation.x = Math.PI / 2;
-    hub.position.set(wx, 0.48, wz);
-    rv.add(hub);
-  });
-
-  // Warm Glowing Interior Panoramic Windows (recognizably NOMAD-09!)
-  const winTex = makeCanvasTex(256, 128, (ctx, w, h) => {
-    const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, '#ffd48a');
-    g.addColorStop(0.55, '#f09e42');
-    g.addColorStop(1, '#9c4e1c');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
-    // Warm wooden interior shelving & blinds silhouette
-    ctx.fillStyle = 'rgba(42, 24, 14, 0.35)';
-    ctx.fillRect(0, 0, w, 16);
-    ctx.fillRect(0, h - 18, w, 18);
-    ctx.fillRect(w * 0.48, 0, 8, h);
-    ctx.fillStyle = 'rgba(255, 242, 200, 0.45)';
-    ctx.fillRect(28, 30, 52, 24);
-  });
-  const winMat = new THREE.MeshStandardMaterial({
-    map: winTex,
-    emissiveMap: winTex,
-    emissive: 0xffa84c,
-    emissiveIntensity: 1.35,
-    roughness: 0.18,
-  });
-
-  // Side panoramic windows facing the campfire (+Z side of RV)
-  const sideWin1 = new THREE.Mesh(new THREE.PlaneGeometry(1.95, 0.88), winMat);
-  sideWin1.position.set(-1.55, 2.02, 1.24);
-  rv.add(sideWin1);
-
-  const sideWin2 = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 0.82), winMat);
-  sideWin2.position.set(1.85, 2.02, 1.24);
-  rv.add(sideWin2);
-
-  // Side Entry Door + Glowing Window + Step Ladder
-  const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.85, 0.08), rvTrimMat);
-  doorFrame.position.set(0.45, 1.62, 1.23);
-  rv.add(doorFrame);
-  const doorWin = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.72), winMat);
-  doorWin.position.set(0.45, 2.04, 1.28);
-  rv.add(doorWin);
-
-  // Metal Entry Step Ladder
-  const stepMat = new THREE.MeshStandardMaterial({ color: 0x55524d, roughness: 0.5, metalness: 0.6 });
-  const step1 = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.06, 0.34), stepMat);
-  step1.position.set(0.45, 0.48, 1.44);
-  rv.add(step1);
-  const step2 = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.06, 0.34), stepMat);
-  step2.position.set(0.45, 0.22, 1.72);
-  rv.add(step2);
-
-  // Dry welcome mat under the awning (for the napping orange cat!)
-  const matMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(1.25, 0.03, 0.85),
-    new THREE.MeshStandardMaterial({ color: 0x7b563c, roughness: 0.95 })
-  );
-  matMesh.position.set(-0.85, 0.02, 2.05);
-  matMesh.receiveShadow = true;
-  rv.add(matMesh);
-
-  // Deployed Side Rain Awning + Telescopic Poles
-  const awningMat = new THREE.MeshStandardMaterial({
-    color: 0x584c3e,
-    roughness: 0.86,
-    side: THREE.DoubleSide,
-  });
-  const awning = new THREE.Mesh(new THREE.PlaneGeometry(5.3, 2.45), awningMat);
-  awning.position.set(-0.25, 2.66, 2.38);
-  awning.rotation.x = Math.PI / 2 + 0.14;
-  awning.castShadow = true;
-  awning.receiveShadow = true;
-  rv.add(awning);
-
-  const aPoleGeo = new THREE.CylinderGeometry(0.022, 0.022, 2.52, 8);
-  [-2.75, 2.25].forEach((px) => {
-    const p = new THREE.Mesh(aPoleGeo, stepMat);
-    p.position.set(px, 1.26, 3.55);
-    p.castShadow = true;
-    rv.add(p);
-  });
-
-  // Warm Fairy String Lights along Awning Front Edge
-  const bulbGeo = new THREE.SphereGeometry(0.048, 8, 8);
-  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffd280 });
-  for (let i = 0; i < 11; i++) {
-    const t = i / 10;
-    const bx = -2.65 + t * 4.8;
-    const sag = Math.sin(t * Math.PI) * 0.14;
-    const bulb = new THREE.Mesh(bulbGeo, bulbMat);
-    bulb.position.set(bx, 2.44 - sag, 3.54);
-    rv.add(bulb);
-  }
-
-  // Windshield glow
-  const windshield = new THREE.Mesh(new THREE.PlaneGeometry(2.05, 0.86), winMat);
-  windshield.position.set(4.36, 1.98, 0);
-  windshield.rotation.y = Math.PI / 2;
-  rv.add(windshield);
-
-  // ==================== ZONE 3: CANOPY WOODEN TABLE ZONE ====================
-  const canopy = new THREE.Group();
-  canopy.position.set(4.65, 0, -2.05);
-  canopy.rotation.y = -0.38;
-  scene.add(canopy);
-
-  const tarpMat = new THREE.MeshStandardMaterial({
-    color: 0x6b6049,
-    roughness: 0.88,
-    side: THREE.DoubleSide,
-  });
-  // Two-slope A-frame tarp roof
-  const roofL = new THREE.Mesh(new THREE.PlaneGeometry(3.9, 1.75), tarpMat);
-  roofL.position.set(0, 2.55, -0.78);
-  roofL.rotation.x = Math.PI / 2 - 0.24;
-  roofL.castShadow = true;
-  canopy.add(roofL);
-  const roofR = new THREE.Mesh(new THREE.PlaneGeometry(3.9, 1.75), tarpMat);
-  roofR.position.set(0, 2.55, 0.78);
-  roofR.rotation.x = Math.PI / 2 + 0.24;
-  roofR.castShadow = true;
-  canopy.add(roofR);
-
-  // 6 Support Poles
-  const cPoleGeo = new THREE.CylinderGeometry(0.024, 0.026, 2.75, 8);
-  [[-1.85, 0], [1.85, 0]].forEach(([px, pz]) => {
-    const p = new THREE.Mesh(cPoleGeo, stepMat);
-    p.position.set(px, 1.38, pz);
-    p.castShadow = true;
-    canopy.add(p);
-  });
-  const sidePoleGeo = new THREE.CylinderGeometry(0.02, 0.022, 2.35, 8);
-  [[-1.85, -1.55], [1.85, -1.55], [-1.85, 1.55], [1.85, 1.55]].forEach(([px, pz]) => {
-    const p = new THREE.Mesh(sidePoleGeo, stepMat);
-    p.position.set(px, 1.18, pz);
-    canopy.add(p);
-  });
-
-  // Hanging Brass Camp Lantern (sways gently)
-  const lanternPivot = new THREE.Group();
-  lanternPivot.position.set(0, 2.72, 0);
-  canopy.add(lanternPivot);
-  const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.45, 6), ironMat);
-  cord.position.y = -0.22;
-  lanternPivot.add(cord);
-  const shade = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.1, 12), ironMat);
-  shade.position.y = -0.46;
-  lanternPivot.add(shade);
-  const lanternBulb = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.065, 0.055, 0.16, 10),
-    new THREE.MeshBasicMaterial({ color: 0xffd58b })
-  );
-  lanternBulb.position.y = -0.56;
-  lanternPivot.add(lanternBulb);
-
-  // Walnut Plank Long Table + 2 Benches
-  const walnutMat = new THREE.MeshStandardMaterial({ color: 0x5c3e28, roughness: 0.78 });
-  const tableTop = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.08, 0.96), walnutMat);
-  tableTop.position.set(0, 0.76, 0);
-  tableTop.castShadow = true;
-  tableTop.receiveShadow = true;
-  canopy.add(tableTop);
-  [[-0.95, -0.36], [0.95, -0.36], [-0.95, 0.36], [0.95, 0.36]].forEach(([lx, lz]) => {
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.74, 0.08), barkMat);
-    leg.position.set(lx, 0.37, lz);
-    leg.castShadow = true;
-    canopy.add(leg);
-  });
-  [-0.86, 0.86].forEach((bz) => {
-    const bench = new THREE.Mesh(new THREE.BoxGeometry(2.05, 0.06, 0.32), walnutMat);
-    bench.position.set(0, 0.44, bz);
-    bench.castShadow = true;
-    bench.receiveShadow = true;
-    canopy.add(bench);
-    [-0.78, 0.78].forEach((blx) => {
-      const bleg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.42, 0.24), barkMat);
-      bleg.position.set(blx, 0.21, bz);
-      canopy.add(bleg);
-    });
-  });
-
-  // Tabletop Hero Props: Pour-over Kettle, Enamel Mugs, Retro Shortwave Radio, Oil Lamp
-  const creamMat = new THREE.MeshStandardMaterial({ color: 0xe6dac4, roughness: 0.35 });
-  const copperMat = new THREE.MeshStandardMaterial({ color: 0xb66a3c, roughness: 0.32, metalness: 0.72 });
-  const pourKettle = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.09, 0.19, 12), copperMat);
-  pourKettle.position.set(-0.55, 0.89, 0.08);
-  canopy.add(pourKettle);
-
-  [[-0.25, 0.18], [0.08, -0.15], [0.68, 0.14]].forEach(([mx, mz]) => {
-    const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.042, 0.095, 10), creamMat);
-    mug.position.set(mx, 0.85, mz);
-    canopy.add(mug);
-  });
-
-  // Retro Shortwave Radio with lit warm dial
-  const radioBody = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.22, 0.15), walnutMat);
-  radioBody.position.set(0.42, 0.91, -0.18);
-  radioBody.rotation.y = -0.25;
-  canopy.add(radioBody);
-  const radioDial = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.16, 0.065),
-    new THREE.MeshBasicMaterial({ color: 0xffc366 })
-  );
-  radioDial.position.set(0.43, 0.94, -0.10);
-  radioDial.rotation.y = -0.25;
-  canopy.add(radioDial);
-
-  // Small tabletop oil lamp
-  const oilBase = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.075, 0.08, 10), copperMat);
-  oilBase.position.set(-0.12, 0.84, -0.12);
-  canopy.add(oilBase);
-  const oilGlass = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.045, 0.048, 0.13, 10),
-    new THREE.MeshBasicMaterial({ color: 0xffcf77 })
-  );
-  oilGlass.position.set(-0.12, 0.94, -0.12);
-  canopy.add(oilGlass);
-
-  // ==================== ZONE 4: PINE FOREST, BOLLARDS & RAIN ====================
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x2c2018, roughness: 0.95 });
-  const pineMats = [
-    new THREE.MeshStandardMaterial({ color: 0x18281e, roughness: 0.92 }),
-    new THREE.MeshStandardMaterial({ color: 0x1d3124, roughness: 0.92 }),
-    new THREE.MeshStandardMaterial({ color: 0x14221b, roughness: 0.94 }),
-  ];
-  const trunkGeo = new THREE.CylinderGeometry(0.14, 0.24, 2.2, 7);
-
-  for (let i = 0; i < 44; i++) {
-    const ang = (i / 44) * Math.PI * 2 + (rand() - 0.5) * 0.14;
-    // Leave front camera corridor slightly wider so overview never gets blocked
-    const isFront = Math.sin(ang) > 0.48 && Math.abs(Math.cos(ang)) < 0.52;
-    const baseR = isFront ? 12.8 : 8.4;
-    const rad = baseR + rand() * 8.8;
-    const tx = Math.cos(ang) * rad;
-    const tz = Math.sin(ang) * rad;
-
-    const tree = new THREE.Group();
-    const scale = 0.85 + rand() * 0.85;
-    const trunk = new THREE.Mesh(trunkGeo, trunkMat);
-    trunk.position.y = 1.1;
-    tree.add(trunk);
-
-    const pMat = pineMats[i % pineMats.length];
-    const tiers = 4;
-    for (let t = 0; t < tiers; t++) {
-      const r = (1.65 - t * 0.34) * (0.9 + rand() * 0.2);
-      const h = 1.85 - t * 0.18;
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), pMat);
-      cone.position.y = 1.9 + t * 1.15;
-      cone.rotation.y = rand() * Math.PI;
-      if (rad < 12) cone.castShadow = true;
-      tree.add(cone);
-    }
-
-    tree.position.set(tx, 0, tz);
-    tree.scale.setScalar(scale);
-    scene.add(tree);
-  }
-
-  // 4 Low Warm Camp Bollard Lamps along the trail
+  // 4 Low Warm Camp Bollard Lamps along the clearing trail
   const bollardCoords = [
-    [-2.8, 2.9],
-    [2.3, 3.4],
-    [0.9, -4.4],
-    [6.8, 0.9],
+    [-2.85, 2.95],
+    [2.35, 3.35],
+    [0.95, -4.45],
+    [6.65, 0.95],
   ];
-  const bollardMat = new THREE.MeshStandardMaterial({ color: 0x24211f, roughness: 0.6, metalness: 0.5 });
-  const bollardLensMat = new THREE.MeshBasicMaterial({ color: 0xffc168 });
+  const bollardMat = new THREE.MeshStandardMaterial({ color: 0x23201e, roughness: 0.55, metalness: 0.55 });
+  const bollardLensMat = new THREE.MeshBasicMaterial({ color: 0xffc876 });
   bollardCoords.forEach(([bx, bz]) => {
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.58, 8), bollardMat);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.064, 0.58, 10), bollardMat);
     post.position.set(bx, 0.29, bz);
     post.castShadow = true;
     scene.add(post);
-    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.12, 8), bollardLensMat);
+    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.056, 0.12, 10), bollardLensMat);
     lens.position.set(bx, 0.56, bz);
     scene.add(lens);
-    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.095, 0.07, 8), bollardMat);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.095, 0.075, 10), bollardMat);
     cap.position.set(bx, 0.65, bz);
     scene.add(cap);
+    const bp = new THREE.PointLight(0xffb45a, 2.6, 3.8, 2.0);
+    bp.position.set(bx, 0.62, bz);
+    scene.add(bp);
   });
 
-  // Soft Slanted Rain Streaks (900 line segments)
-  const rainCount = 900;
+  // ==================== Soft Slanted Rain Streaks ====================
+  const rainCount = 950;
   const rainPositions = new Float32Array(rainCount * 6);
   const rainSpeeds = new Float32Array(rainCount);
   for (let i = 0; i < rainCount; i++) {
@@ -791,41 +672,128 @@ export function buildCampScene(scene) {
     rainPositions[i * 6 + 0] = rx;
     rainPositions[i * 6 + 1] = ry;
     rainPositions[i * 6 + 2] = rz;
-    rainPositions[i * 6 + 3] = rx - 0.08;
+    rainPositions[i * 6 + 3] = rx - 0.07;
     rainPositions[i * 6 + 4] = ry - 0.42;
-    rainPositions[i * 6 + 5] = rz + 0.04;
+    rainPositions[i * 6 + 5] = rz + 0.035;
   }
   const rainGeo = new THREE.BufferGeometry();
   rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
   const rainMat = new THREE.LineBasicMaterial({
-    color: 0xaac4e2,
+    color: 0xb6d0ee,
     transparent: true,
-    opacity: 0.28,
+    opacity: 0.25,
     depthWrite: false,
   });
-  const rainLines = new THREE.LineSegments(rainGeo, rainMat);
-  scene.add(rainLines);
+  scene.add(new THREE.LineSegments(rainGeo, rainMat));
 
-  // World position of the dry mat under the RV awning for the Orange Cat
-  const catWorldPos = new THREE.Vector3(-0.85, 0.04, 2.05);
-  rv.updateMatrixWorld(true);
-  catWorldPos.applyMatrix4(rv.matrixWorld);
+  // ==================== Load All 6 High-Detail PBR GLB Models ====================
+  const gltfLoader = new GLTFLoader();
+  const loadGlb = (url) =>
+    new Promise((resolve, reject) => {
+      gltfLoader.load(url, (gltf) => resolve(gltf.scene), undefined, reject);
+    });
+
+  const base = import.meta.env.BASE_URL || '/';
+  const ready = Promise.all([
+    loadGlb(`${base}assets/models/rv_nomad09.glb`),
+    loadGlb(`${base}assets/models/campfire_hearth.glb`),
+    loadGlb(`${base}assets/models/canopy_table.glb`),
+    loadGlb(`${base}assets/models/pine_tree.glb`),
+    loadGlb(`${base}assets/models/moss_boulder.glb`),
+    loadGlb(`${base}assets/models/camp_chair.glb`),
+  ]).then(([rvRaw, fireRaw, canopyRaw, pineRaw, boulderRaw, chairRaw]) => {
+    // 1. NOMAD-09 Overland Expedition RV (Zone 2: upper-left facing clearing)
+    const rv = normalizeAndGround(rvRaw, 2.8, 0.56);
+    rv.position.set(-4.75, 0, -3.45);
+    scene.add(rv);
+
+    // 2. Sculpted Stone-Ring Campfire Pit + Wrought-Iron Tripod & Kettle (Zone 1: center)
+    const hearth = normalizeAndGround(fireRaw, 1.15, 0.35);
+    hearth.position.set(0, -0.02, 0);
+    scene.add(hearth);
+
+    // 3. Rain-Tarp Canopy & Slatted Walnut Coffee/Radio Table (Zone 3: right side)
+    const canopy = normalizeAndGround(canopyRaw, 1.28, -0.48);
+    canopy.position.set(4.35, 0, -1.85);
+    scene.add(canopy);
+
+    // 4. Three Sculpted Walnut & Canvas Folding Kermit Chairs around the campfire
+    const chairSpots = [
+      { x: -1.62, z: -1.55, rot: 0.68 },
+      { x: 1.92, z: -1.32, rot: -0.92 },
+      { x: -2.28, z: -0.25, rot: 1.38 },
+    ];
+    chairSpots.forEach((c) => {
+      const ch = normalizeAndGround(chairRaw, 0.46, c.rot);
+      ch.position.set(c.x, 0, c.z);
+      scene.add(ch);
+    });
+
+    // 5. Realistic Multi-Tiered Pine Forest Ring (36 sculpted GLB pine trees via InstancedMesh!)
+    const pineTransforms = [];
+    const treeCount = 28;
+    for (let i = 0; i < treeCount; i++) {
+      const ang = (i / treeCount) * Math.PI * 2 + (rand() - 0.5) * 0.15;
+      const isFront = Math.sin(ang) > 0.45 && Math.abs(Math.cos(ang)) < 0.55;
+      const baseR = isFront ? 14.5 : 9.8;
+      const rad = baseR + rand() * 8.2;
+      pineTransforms.push({
+        x: Math.cos(ang) * rad,
+        y: -0.06,
+        z: Math.sin(ang) * rad,
+        rotY: rand() * Math.PI * 2,
+        scale: 3.1 + rand() * 2.1,
+      });
+    }
+    addInstancedGlb(scene, pineRaw, pineTransforms, true);
+
+    // 6. Mossy Wet Granite Boulder Clusters via InstancedMesh
+    const boulderSpots = [
+      [-8.2, -1.8, 0.95, 0.4],
+      [-7.4, 2.8, 0.72, 1.8],
+      [-3.8, -7.8, 1.25, 2.5],
+      [1.8, -7.6, 1.15, 0.9],
+      [7.8, -5.2, 1.1, 3.1],
+      [8.2, -0.4, 0.85, 1.2],
+      [6.4, 4.4, 0.78, 4.2],
+      [-5.6, 5.2, 0.82, 5.1],
+      [3.6, -5.8, 0.68, 2.1],
+      [-1.5, -5.6, 0.62, 0.2],
+    ];
+    addInstancedGlb(
+      scene,
+      boulderRaw,
+      boulderSpots.map(([x, z, scale, rotY]) => ({ x, y: -0.05, z, scale, rotY })),
+      true
+    );
+  });
+
+  // World position under the RV awning porch for the anime Orange Cat
+  const catWorldPos = new THREE.Vector3(-3.25, 0.02, -1.35);
 
   return {
     catWorldPos,
+    ready,
     update(dt, elapsed) {
+      skyUniforms.uTime.value = elapsed;
+      if (puddleReflector.material.uniforms?.uTime) {
+        puddleReflector.material.uniforms.uTime.value = elapsed;
+      }
+      driftingMist.update(elapsed);
+
       // Campfire organic multi-frequency flicker
       const flicker =
         Math.sin(elapsed * 9.3) * 0.9 +
         Math.sin(elapsed * 17.1 + 1.2) * 0.55 +
         Math.cos(elapsed * 5.4) * 0.65;
-      fireLight.intensity = 21.5 + flicker * 1.9;
-      emberMat.emissiveIntensity = 1.65 + flicker * 0.22;
+      fireLight.intensity = 27.5 + flicker * 2.4;
+      fireBounce.intensity = 8.5 + flicker * 0.9;
+      emberMat.emissiveIntensity = 2.0 + flicker * 0.28;
 
       // Flame tongues dance
       for (const f of flames) {
         const w = Math.sin(elapsed * 11.5 + f.phase) * 0.12 + Math.cos(elapsed * 7.2 + f.phase) * 0.08;
-        f.mesh.scale.set(f.baseScale * (1 - w * 0.4), f.baseScale * (1 + w * 0.9), 1);
+        f.mesh.scale.set(f.baseScale * (1 - w * 0.35), f.baseScale * 1.45 * (1 + w * 0.85), 1);
       }
 
       // Sparks drift upward
@@ -833,26 +801,14 @@ export function buildCampScene(scene) {
       for (let i = 0; i < sparkCount; i++) {
         const m = sparkMeta[i];
         m.y += m.speed * dt;
-        if (m.y > 3.2) m.y = 0.2;
+        if (m.y > 3.4) m.y = 0.22;
         const drift = m.angle + elapsed * m.swirl;
-        const r = m.radius + m.y * 0.18;
+        const r = m.radius + m.y * 0.16;
         sArr[i * 3 + 0] = Math.cos(drift) * r;
         sArr[i * 3 + 1] = m.y;
         sArr[i * 3 + 2] = Math.sin(drift) * r;
       }
       sparkGeo.attributes.position.needsUpdate = true;
-
-      // Canopy hanging lantern gentle breeze sway
-      lanternPivot.rotation.z = Math.sin(elapsed * 1.35) * 0.045;
-      lanternPivot.rotation.x = Math.cos(elapsed * 1.05) * 0.028;
-
-      // Puddle raindrop ripples
-      for (const rip of ripples) {
-        rip.phase = (rip.phase + dt * 0.72) % 1;
-        const sc = 0.4 + rip.phase * 3.4;
-        rip.mesh.scale.set(sc, sc, 1);
-        rip.mat.opacity = (1 - rip.phase) * 0.34;
-      }
 
       // Falling rain streaks
       const rArr = rainGeo.attributes.position.array;

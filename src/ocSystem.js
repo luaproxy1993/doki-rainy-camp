@@ -8,7 +8,7 @@ export const WAYPOINTS = [
   { id: 'fire_back', label: '篝火后', x: -0.25, z: -2.05, zone: 'fire' },
   { id: 'table_left', label: '天幕桌左', x: 3.35, z: -1.35, zone: 'table' },
   { id: 'table_right', label: '天幕桌右', x: 5.25, z: -0.55, zone: 'table' },
-  { id: 'rv_steps', label: '房车台阶', x: -2.75, z: -2.05, zone: 'porch' },
+  { id: 'rv_steps', label: '房车台阶', x: -2.35, z: -1.35, zone: 'porch' },
   { id: 'rv_awning', label: '门廊灯下', x: -3.95, z: -0.85, zone: 'porch' },
   { id: 'bollard_trail', label: '松林灯桩', x: -2.15, z: 3.15, zone: 'trail' },
 ];
@@ -54,15 +54,25 @@ export class OcSystem {
       const profile = OC_PROFILES[id];
       const wp = WAYPOINTS.find((w) => w.id === INITIAL_WP[id]) || WAYPOINTS[idx];
 
-      const tex = this.loader.load(profile.sprite);
+      const h = profile.height;
+      const w = h * (512 / 768);
+      const geo = new THREE.PlaneGeometry(w, h);
+      geo.translate(0, h * 0.5, 0); // Pivot exactly at feet!
+      const tex = this.loader.load(profile.sprite, (loadedTex) => {
+        const img = loadedTex.image;
+        if (img && img.width && img.height) {
+          const aspect = img.width / img.height;
+          const baseAspect = 512 / 768;
+          const sx = aspect / baseAspect;
+          body.scale.x = sx;
+          shadowMesh.scale.x = sx;
+        }
+      });
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.ClampToEdgeWrapping;
       tex.minFilter = THREE.LinearMipmapLinearFilter;
       tex.magFilter = THREE.LinearFilter;
-
-      const h = profile.height;
-      const w = h * (512 / 768);
 
       // Solid HD-2D billboard material (no ghostly wash, no green/magenta fringe)
       const mat = new THREE.MeshLambertMaterial({
@@ -76,9 +86,6 @@ export class OcSystem {
         emissiveMap: tex,
         emissiveIntensity: 0.66,
       });
-
-      const geo = new THREE.PlaneGeometry(w, h);
-      geo.translate(0, h * 0.5, 0); // Pivot exactly at feet!
 
       const root = new THREE.Group();
       root.position.set(wp.x, 0, wp.z);
@@ -167,7 +174,13 @@ export class OcSystem {
   }
 
   buildCat(catWorldPos) {
-    const tex = this.loader.load('./assets/oc/cat.png');
+    const tex = this.loader.load('./assets/oc/cat.png', (loadedTex) => {
+      const img = loadedTex.image;
+      if (img && img.width && img.height && this.catMesh) {
+        const baseAspect = 0.68 / 0.5;
+        this.catMesh.scale.x = (img.width / img.height) / baseAspect;
+      }
+    });
     tex.colorSpace = THREE.SRGBColorSpace;
     const h = 0.42;
     const w = h * (602 / 384);
