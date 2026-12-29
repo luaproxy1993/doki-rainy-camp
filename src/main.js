@@ -31,6 +31,8 @@ const chatForm = document.getElementById('chat-form');
 const chatInput = document.getElementById('chat-input');
 const closeChat = document.getElementById('close-chat');
 const toastEl = document.getElementById('toast');
+const campLoaderEl = document.getElementById('camp-loader');
+const campLoaderText = document.getElementById('camp-loader-text');
 
 let toastTimer = null;
 function showToast(msg) {
@@ -42,7 +44,8 @@ function showToast(msg) {
 
 // ==================== Three.js Renderer & Camera ====================
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+const isMobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.innerWidth <= 768;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -76,13 +79,32 @@ updateCameraProjection();
 window.addEventListener('resize', updateCameraProjection);
 
 // Build 3D Rainy Camp Scene + 4 OCs + Orange Cat
-const camp = buildCampScene(scene);
 window.__CAMP_READY__ = false;
-Promise.resolve(camp.ready).then(() => {
+window.__CAMP_LOAD_STATS__ = { loaded: 0, failed: 0, total: 10, durationMs: 0 };
+const camp = buildCampScene(scene, {
+  isMobile,
+  onProgress: (info) => {
+    window.__CAMP_LOAD_STATS__ = info;
+    if (campLoaderText) {
+      campLoaderText.textContent = info.done
+        ? `营地已就绪 ${info.loaded}/${info.total}`
+        : `正在搭建营地 ${info.loaded}/${info.total}…`;
+    }
+    if (info.done && campLoaderEl) {
+      setTimeout(() => campLoaderEl.classList.add('is-done'), 320);
+    }
+  },
+});
+Promise.resolve(camp.ready).then((stats) => {
+  window.__CAMP_LOAD_STATS__ = stats;
   window.__CAMP_READY__ = true;
+  if (campLoaderEl) {
+    setTimeout(() => campLoaderEl.classList.add('is-done'), 320);
+  }
 }).catch((err) => {
   console.error('Camp GLB load error:', err);
   window.__CAMP_READY__ = true;
+  if (campLoaderEl) campLoaderEl.classList.add('is-done');
 });
 
 let activeVantageId = 'overview';

@@ -641,12 +641,55 @@ button {
   pointer-events: none;
 }
 
-/* ==================== Mobile Portrait Responsive (390×844) ==================== */
-@media (max-width: 680px) {
+/* ==================== Subtle Warm Loading Progress Pill ==================== */
+.camp-loader {
+  position: fixed;
+  left: 50%;
+  bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 22;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  background: rgba(24, 19, 16, 0.92);
+  color: var(--ui-gray-hi);
+  border: 2px solid var(--ui-gray-mid);
+  border-left: 4px solid var(--ui-red);
+  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.55);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 0.4s ease, transform 0.4s ease;
+}
+
+.camp-loader.is-done {
+  opacity: 0;
+  transform: translate(-50%, 6px);
+}
+
+.camp-loader-dot {
+  width: 7px;
+  height: 7px;
+  background: var(--ui-red-hi);
+  animation: campPulse 0.9s steps(2, end) infinite;
+}
+
+@keyframes campPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+/* ==================== Mobile Portrait Responsive (<= 768px) ==================== */
+@media (max-width: 768px) {
+  /* Clear Dynamic Island / status bar (~44px) + in-app browser nav buttons (~52px) */
   .hud-top {
-    top: calc(10px + env(safe-area-inset-top));
+    top: calc(max(env(safe-area-inset-top, 0px), 44px) + 52px);
     left: 10px;
     right: 10px;
+    gap: 6px;
   }
 
   .brand-tag {
@@ -654,23 +697,26 @@ button {
   }
 
   .brand-title {
-    padding: 5px 8px;
-    font-size: 13px;
+    padding: 4px 8px;
+    font-size: 12.5px;
   }
 
   .brand-sub {
-    padding: 5px 7px;
+    padding: 4px 7px;
     font-size: 10px;
   }
 
   .hud-btn {
-    height: 30px;
+    height: 28px;
     padding: 0 8px;
     font-size: 11px;
+    gap: 4px;
   }
 
+  /* Move 4-character quick bar directly above bottom camera bar so top stays clean & unobstructed */
   .roster-bar {
-    top: calc(48px + env(safe-area-inset-top));
+    top: auto;
+    bottom: calc(48px + max(10px, env(safe-area-inset-bottom, 0px)));
     left: 10px;
     right: 10px;
     flex-direction: row;
@@ -682,7 +728,7 @@ button {
   .roster-chip {
     flex: 1 1 0;
     justify-content: center;
-    padding: 4px 5px;
+    padding: 5px 5px;
     font-size: 11px;
     border-left-width: 3px;
   }
@@ -691,13 +737,15 @@ button {
     display: none;
   }
 
+  /* Docked bottom vantage bar with safe-area padding for home indicator */
   .hud-bottom {
     left: 10px;
     right: 10px;
     transform: none;
     max-width: none;
-    bottom: calc(10px + env(safe-area-inset-bottom));
-    padding: 3px;
+    bottom: 0;
+    border-bottom: none;
+    padding: 4px 4px max(10px, env(safe-area-inset-bottom, 0px));
     gap: 3px;
     justify-content: space-between;
   }
@@ -718,8 +766,14 @@ button {
     font-size: 9.5px;
   }
 
+  .camp-loader {
+    bottom: calc(86px + max(10px, env(safe-area-inset-bottom, 0px)));
+    font-size: 10.5px;
+    padding: 4px 10px;
+  }
+
   .panel-drawer {
-    top: calc(86px + env(safe-area-inset-top));
+    top: calc(max(env(safe-area-inset-top, 0px), 44px) + 88px);
     right: 10px;
     width: calc(100vw - 20px);
     max-width: 310px;
@@ -729,11 +783,16 @@ button {
     left: 10px;
     right: 10px;
     width: auto;
-    bottom: calc(54px + env(safe-area-inset-bottom));
+    bottom: calc(86px + max(10px, env(safe-area-inset-bottom, 0px)));
   }
 
   .chat-log {
     max-height: 120px;
+  }
+
+  .toast {
+    top: calc(max(env(safe-area-inset-top, 0px), 44px) + 88px);
+    font-size: 11px;
   }
 
   .oc-bubble {

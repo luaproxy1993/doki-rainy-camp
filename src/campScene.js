@@ -506,7 +506,7 @@ function addTipiInteriorFairyLights(scene, glowTex) {
   return fairyBulbs;
 }
 
-function createReflectiveLawnPuddles(scene) {
+function createReflectiveLawnPuddles(scene, isMobile = false) {
   // Refined rain puddles on the manicured emerald lawn in front of the cedar decks
   const puddleGeo = new THREE.PlaneGeometry(22, 16);
   const customShader = {
@@ -595,10 +595,11 @@ function createReflectiveLawnPuddles(scene) {
     `,
   };
 
+  const texSize = isMobile ? 512 : 512;
   const reflector = new Reflector(puddleGeo, {
     clipBias: 0.004,
-    textureWidth: 512,
-    textureHeight: 512,
+    textureWidth: texSize,
+    textureHeight: texSize,
     color: 0xb8cbe0,
     shader: customShader,
   });
@@ -967,7 +968,8 @@ function buildPillowBench(scene, x, y, z, rotY = 0) {
   scene.add(g);
 }
 
-export function buildCampScene(scene) {
+export function buildCampScene(scene, opts = {}) {
+  const { isMobile = false, onProgress = null } = opts;
   const rand = mulberry32(20261229);
   const glowTex = makeSoftGlowTex('rgba(255,244,210,1)', 'rgba(255,188,92,0.52)');
 
@@ -1055,7 +1057,7 @@ export function buildCampScene(scene) {
   });
 
   // Real-time reflective rain puddles on front manicured lawn
-  const puddleReflector = createReflectiveLawnPuddles(scene);
+  const puddleReflector = createReflectiveLawnPuddles(scene, isMobile);
 
   // ==================== Raised Cedar Timber Decks + Woven Persian & Sisal Rugs ====================
   const mainDeckTex = createCedarDeckTexture(3, 3);
@@ -1289,12 +1291,26 @@ export function buildCampScene(scene) {
   addHorizonMountainRings(scene);
   addForestUndergrowth(scene, rand, glowTex);
 
-  // ==================== Load 8 High-Detail PBR GLB Models ====================
+  // ==================== Load 10 Standard PBR GLB Models (Priority-Batched + Auto-Retry) ====================
   const gltfLoader = new GLTFLoader();
-  const loadGlb = (url) =>
-    new Promise((resolve, reject) => {
-      gltfLoader.load(url, (gltf) => resolve(gltf.scene), undefined, reject);
-    });
+
+  async function loadGlbWithRetry(url, retries = 2) {
+    let lastErr;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        return await new Promise((resolve, reject) => {
+          gltfLoader.load(url, (gltf) => resolve(gltf.scene), undefined, reject);
+        });
+      } catch (err) {
+        lastErr = err;
+        if (attempt < retries) {
+          console.warn(`[CampScene] Retry ${attempt + 1}/${retries} for ${url}`, err);
+          await new Promise((r) => setTimeout(r, 450 * (attempt + 1)));
+        }
+      }
+    }
+    throw lastErr;
+  }
 
   function normalizeModel(root, targetHeight, opts = {}) {
     const {
@@ -1349,129 +1365,216 @@ export function buildCampScene(scene) {
     return inst;
   }
 
-  const ready = Promise.all([
-    loadGlb('./assets/models/glamping_tipi.glb'),
-    loadGlb('./assets/models/glamping_safari_tent.glb'),
-    loadGlb('./assets/models/glamping_bar_lounge.glb'),
-    loadGlb('./assets/models/director_chair.glb'),
-    loadGlb('./assets/models/potted_palm.glb'),
-    loadGlb('./assets/models/luxury_firepit.glb'),
-    loadGlb('./assets/models/rv_nomad09.glb'),
-    loadGlb('./assets/models/pine_tree.glb'),
-    loadGlb('./assets/models/tipi_cozy_bed.glb'),
-    loadGlb('./assets/models/tipi_cozy_nook.glb'),
-  ]).then(([tipiRaw, safariRaw, barRaw, chairRaw, palmRaw, fireRaw, rvRaw, pineRaw, bedRaw, nookRaw]) => {
-    // 1. Giant Nordic Canvas Tipi Pavilion — the iconic glowing centerpiece (Ref 1!)
-    const tipi = normalizeModel(tipiRaw, 6.25, {
-      roughnessBoost: 0.08,
-      emissiveHex: 0x5c3614,
-      emissiveIntensity: 0.28,
-    });
-    placeAsset(tipi, { x: -0.45, y: DECK_TOP_Y, z: -2.65, rotY: 0.08 });
+  // Priority 1: Core hero structures & interior (mounted immediately as each arrives)
+  const priorityTasks = [
+    {
+      key: 'glamping_tipi',
+      url: './assets/models/glamping_tipi.glb',
+      mount: (raw) => {
+        const tipi = normalizeModel(raw, 6.25, {
+          roughnessBoost: 0.08,
+          emissiveHex: 0x5c3614,
+          emissiveIntensity: 0.28,
+        });
+        placeAsset(tipi, { x: -0.45, y: DECK_TOP_Y, z: -2.65, rotY: 0.08 });
+      },
+    },
+    {
+      key: 'luxury_firepit',
+      url: './assets/models/luxury_firepit.glb',
+      mount: (raw) => {
+        const firepit = normalizeModel(raw, 0.72, {
+          roughnessBoost: 0.04,
+          emissiveHex: 0x3b1806,
+          emissiveIntensity: 0.22,
+        });
+        placeAsset(firepit, { x: -0.2, y: DECK_TOP_Y + 0.03, z: 1.15, rotY: 0.2 });
+      },
+    },
+    {
+      key: 'glamping_safari_tent',
+      url: './assets/models/glamping_safari_tent.glb',
+      mount: (raw) => {
+        const safari = normalizeModel(raw, 4.35, {
+          roughnessBoost: 0.06,
+          emissiveHex: 0x5a3718,
+          emissiveIntensity: 0.25,
+        });
+        placeAsset(safari, { x: 7.25, y: DECK_TOP_Y, z: -1.15, rotY: -0.34 });
+      },
+    },
+    {
+      key: 'tipi_cozy_bed',
+      url: './assets/models/tipi_cozy_bed.glb',
+      mount: (raw) => {
+        const cozyBed = normalizeModel(raw, 1.08, {
+          roughnessBoost: 0.08,
+          emissiveHex: 0x452810,
+          emissiveIntensity: 0.22,
+        });
+        placeAsset(cozyBed, { x: -0.68, y: DECK_TOP_Y + 0.15, z: -2.85, rotY: 0.24 });
+      },
+    },
+    {
+      key: 'tipi_cozy_nook',
+      url: './assets/models/tipi_cozy_nook.glb',
+      mount: (raw) => {
+        const cozyNook = normalizeModel(raw, 1.28, {
+          roughnessBoost: 0.04,
+          emissiveHex: 0x5c3712,
+          emissiveIntensity: 0.28,
+        });
+        placeAsset(cozyNook, { x: 0.88, y: DECK_TOP_Y + 0.15, z: -2.18, rotY: -0.45 });
+      },
+    },
+  ];
 
-    // 1b. Old-Money Luxury Cozy Bed with Plush Toys, Knit Blanket & Ethnic Pillows inside Tipi
-    const cozyBed = normalizeModel(bedRaw, 1.08, {
-      roughnessBoost: 0.08,
-      emissiveHex: 0x452810,
-      emissiveIntensity: 0.22,
-    });
-    placeAsset(cozyBed, { x: -0.68, y: DECK_TOP_Y + 0.15, z: -2.85, rotY: 0.24 });
+  // Priority 2: Furnishings, greenery, forest & guest RV
+  const secondaryTasks = [
+    {
+      key: 'glamping_bar_lounge',
+      url: './assets/models/glamping_bar_lounge.glb',
+      mount: (raw) => {
+        const bar = normalizeModel(raw, 1.52, {
+          roughnessBoost: 0.02,
+          emissiveHex: 0x2b1908,
+          emissiveIntensity: 0.14,
+        });
+        placeAsset(bar, { x: 2.65, y: DECK_TOP_Y, z: -1.25, rotY: -0.34 });
+      },
+    },
+    {
+      key: 'director_chair',
+      url: './assets/models/director_chair.glb',
+      mount: (raw) => {
+        const chairProto = normalizeModel(raw, 0.96, {
+          roughnessBoost: 0.06,
+          emissiveHex: 0x2c1e10,
+          emissiveIntensity: 0.10,
+        });
+        [
+          { x: -1.95, y: DECK_TOP_Y, z: 0.95, rotY: 1.25 },
+          { x: 1.65, y: DECK_TOP_Y, z: 1.05, rotY: -1.25 },
+          { x: -3.75, y: DECK_TOP_Y, z: -0.45, rotY: 1.15 },
+          { x: -2.45, y: DECK_TOP_Y, z: -1.15, rotY: -0.65 },
+          { x: 5.55, y: DECK_TOP_Y, z: 0.15, rotY: -0.95 },
+        ].forEach((c) => placeAsset(chairProto, c));
+      },
+    },
+    {
+      key: 'potted_palm',
+      url: './assets/models/potted_palm.glb',
+      mount: (raw) => {
+        const palmProto = normalizeModel(raw, 1.95, {
+          roughnessBoost: 0.04,
+          emissiveHex: 0x162412,
+          emissiveIntensity: 0.10,
+        });
+        [
+          { x: -3.85, y: DECK_TOP_Y, z: -2.35, rotY: 0.4, scale: 1.08 },
+          { x: 3.55, y: DECK_TOP_Y, z: -2.05, rotY: 1.9, scale: 1.02 },
+          { x: -4.85, y: DECK_TOP_Y, z: 0.95, rotY: 2.7, scale: 0.92 },
+          { x: 4.35, y: DECK_TOP_Y, z: 0.95, rotY: 0.9, scale: 0.95 },
+          { x: 4.95, y: DECK_TOP_Y, z: -1.95, rotY: 3.6, scale: 1.05 },
+          { x: 9.05, y: DECK_TOP_Y, z: 0.55, rotY: 1.2, scale: 0.96 },
+        ].forEach((p) => placeAsset(palmProto, p));
+      },
+    },
+    {
+      key: 'pine_tree',
+      url: './assets/models/pine_tree.glb',
+      mount: (raw) => {
+        const pineProto = normalizeModel(raw, 9.2, {
+          roughnessBoost: 0.12,
+          castShadow: !isMobile,
+          receiveShadow: true,
+        });
+        const pinePlacements = [
+          [-13.8, 0.8, 0.98, 0.9], [-14.2, -4.6, 1.14, 2.1], [-12.2, -9.2, 1.16, 0.2],
+          [-9.2, -10.2, 1.08, 1.4], [-6.4, -10.2, 1.08, 0.8], [-3.6, -10.8, 1.15, 2.3],
+          [-0.8, -11.2, 1.24, 0.7], [1.8, -10.6, 1.12, 2.5], [4.4, -10.8, 1.18, 1.9],
+          [7.2, -10.2, 1.12, 0.3], [10.0, -9.4, 1.16, 3.1], [12.8, -6.8, 1.08, 0.5],
+          [14.2, -2.8, 1.06, 2.8], [13.6, 0.8, 0.98, 1.4],
+          [-16.4, -2.4, 1.24, 4.1], [-14.8, -11.6, 1.34, 1.2], [-10.8, -14.2, 1.38, 1.7],
+          [-7.2, -14.6, 1.36, 3.4], [-3.4, -15.2, 1.42, 2.9], [0.4, -15.6, 1.48, 0.4],
+          [4.2, -14.8, 1.40, 1.1], [8.0, -14.0, 1.36, 2.2], [11.8, -12.6, 1.32, 1.3],
+          [16.2, -6.4, 1.26, 0.9], [-11.8, -18.2, 1.52, 3.1], [-4.8, -19.0, 1.56, 2.4],
+          [2.6, -19.2, 1.54, 0.9], [10.2, -17.6, 1.48, 1.8],
+        ];
+        pinePlacements.forEach(([tx, tz, sc, ry], idx) => {
+          const tree = placeAsset(pineProto, { x: tx, y: -0.06, z: tz, rotY: ry, scale: sc });
+          tree.rotation.z = ((idx % 5) - 2) * 0.012;
+          tree.rotation.x = (((idx * 3) % 5) - 2) * 0.008;
+          if (tz < -11.5) tree.traverse((o) => { if (o.isMesh) o.castShadow = false; });
+        });
+      },
+    },
+    {
+      key: 'rv_nomad09',
+      url: './assets/models/rv_nomad09.glb',
+      mount: (raw) => {
+        const rv = normalizeModel(raw, 3.15, {
+          roughnessBoost: -0.06,
+          metalnessScale: 1.15,
+        });
+        placeAsset(rv, { x: -9.35, y: 0, z: -3.15, rotY: 0.56 });
+      },
+    },
+  ];
 
-    // 1c. Warm Rattan Floor Lamp + Blanket/Teddy Basket + Hot Cocoa Stool Nook beside Bed
-    const cozyNook = normalizeModel(nookRaw, 1.28, {
-      roughnessBoost: 0.04,
-      emissiveHex: 0x5c3712,
-      emissiveIntensity: 0.28,
-    });
-    placeAsset(cozyNook, { x: 0.88, y: DECK_TOP_Y + 0.15, z: -2.18, rotY: -0.45 });
+  const totalModels = priorityTasks.length + secondaryTasks.length;
+  let loadedModels = 0;
+  let failedModels = 0;
+  const loadedKeys = [];
+  const failedKeys = [];
+  const loadStart = performance.now();
 
-    // 2. Cross-Timber Safari Suite Tent on Right-Wing Cedar Deck (Ref 2!)
-    const safari = normalizeModel(safariRaw, 4.35, {
-      roughnessBoost: 0.06,
-      emissiveHex: 0x5a3718,
-      emissiveIntensity: 0.25,
-    });
-    placeAsset(safari, { x: 7.25, y: DECK_TOP_Y, z: -1.15, rotY: -0.34 });
+  const emitProgress = (key, ok) => {
+    const settled = loadedModels + failedModels;
+    const done = settled >= totalModels;
+    if (typeof onProgress === 'function') {
+      onProgress({
+        key,
+        ok,
+        loaded: loadedModels,
+        failed: failedModels,
+        settled,
+        total: totalModels,
+        done,
+        durationMs: Math.round(performance.now() - loadStart),
+      });
+    }
+  };
 
-    // 3. Rustic-Chic Oak Espresso & Tea Bar Lounge under Tipi's right wing (Ref 1!)
-    const bar = normalizeModel(barRaw, 1.52, {
-      roughnessBoost: 0.02,
-      emissiveHex: 0x2b1908,
-      emissiveIntensity: 0.14,
-    });
-    placeAsset(bar, { x: 2.65, y: DECK_TOP_Y, z: -1.25, rotY: -0.34 });
+  const runBatch = (tasks) =>
+    Promise.all(
+      tasks.map((task) =>
+        loadGlbWithRetry(task.url, 2)
+          .then((raw) => {
+            task.mount(raw);
+            loadedModels += 1;
+            loadedKeys.push(task.key);
+            emitProgress(task.key, true);
+          })
+          .catch((err) => {
+            failedModels += 1;
+            failedKeys.push(task.key);
+            console.error(`[CampScene] Failed to load ${task.url} after retries:`, err);
+            emitProgress(task.key, false);
+          })
+      )
+    );
 
-    // 4. Luxury Limestone & Aged-Bronze Firepit Brazier on front deck hearth
-    const firepit = normalizeModel(fireRaw, 0.72, {
-      roughnessBoost: 0.04,
-      emissiveHex: 0x3b1806,
-      emissiveIntensity: 0.22,
-    });
-    placeAsset(firepit, { x: -0.2, y: DECK_TOP_Y + 0.03, z: 1.15, rotY: 0.2 });
-
-    // 5. Teak & Cream-Canvas Folding Director's Chairs (Ref 1!)
-    const chairProto = normalizeModel(chairRaw, 0.96, {
-      roughnessBoost: 0.06,
-      emissiveHex: 0x2c1e10,
-      emissiveIntensity: 0.10,
-    });
-    [
-      { x: -1.95, y: DECK_TOP_Y, z: 0.95, rotY: 1.25 },   // Firepit left
-      { x: 1.65, y: DECK_TOP_Y, z: 1.05, rotY: -1.25 },   // Firepit right
-      { x: -3.75, y: DECK_TOP_Y, z: -0.45, rotY: 1.15 },  // Bistro left
-      { x: -2.45, y: DECK_TOP_Y, z: -1.15, rotY: -0.65 }, // Bistro back
-      { x: 5.55, y: DECK_TOP_Y, z: 0.15, rotY: -0.95 },   // Safari deck lounge (Ref 2!)
-    ].forEach((c) => placeAsset(chairProto, c));
-
-    // 6. Lush Potted Areca Palms in Matte Terracotta Planters (Ref 1!)
-    const palmProto = normalizeModel(palmRaw, 1.95, {
-      roughnessBoost: 0.04,
-      emissiveHex: 0x162412,
-      emissiveIntensity: 0.10,
-    });
-    [
-      { x: -3.85, y: DECK_TOP_Y, z: -2.35, rotY: 0.4, scale: 1.08 },
-      { x: 3.55, y: DECK_TOP_Y, z: -2.05, rotY: 1.9, scale: 1.02 },
-      { x: -4.85, y: DECK_TOP_Y, z: 0.95, rotY: 2.7, scale: 0.92 },
-      { x: 4.35, y: DECK_TOP_Y, z: 0.95, rotY: 0.9, scale: 0.95 },
-      { x: 4.95, y: DECK_TOP_Y, z: -1.95, rotY: 3.6, scale: 1.05 },
-      { x: 9.05, y: DECK_TOP_Y, z: 0.55, rotY: 1.2, scale: 0.96 },
-    ].forEach((p) => placeAsset(palmProto, p));
-
-    // 7. Understated Black Off-Road Guest RV (Card 1 Easter Egg, left lawn margin)
-    const rv = normalizeModel(rvRaw, 3.15, {
-      roughnessBoost: -0.06,
-      metalnessScale: 1.15,
-    });
-    placeAsset(rv, { x: -9.35, y: 0, z: -3.15, rotY: 0.56 });
-
-    // 8. Dense 3-Layer Staggered Deep Blue-Hour Pine Forest Amphitheater
-    const pineProto = normalizeModel(pineRaw, 9.2, {
-      roughnessBoost: 0.12,
-      castShadow: true,
-      receiveShadow: true,
-    });
-    const pinePlacements = [
-      // Near front row (shadow-casting)
-      [-13.8, 0.8, 0.98, 0.9], [-14.2, -4.6, 1.14, 2.1], [-12.2, -9.2, 1.16, 0.2],
-      [-9.2, -10.2, 1.08, 1.4], [-6.4, -10.2, 1.08, 0.8], [-3.6, -10.8, 1.15, 2.3],
-      [-0.8, -11.2, 1.24, 0.7], [1.8, -10.6, 1.12, 2.5], [4.4, -10.8, 1.18, 1.9],
-      [7.2, -10.2, 1.12, 0.3], [10.0, -9.4, 1.16, 3.1], [12.8, -6.8, 1.08, 0.5],
-      [14.2, -2.8, 1.06, 2.8], [13.6, 0.8, 0.98, 1.4],
-      // Mid & far staggered canopy rows (no shadow-map cost, seals all gaps into mountain rings)
-      [-16.4, -2.4, 1.24, 4.1], [-14.8, -11.6, 1.34, 1.2], [-10.8, -14.2, 1.38, 1.7],
-      [-7.2, -14.6, 1.36, 3.4], [-3.4, -15.2, 1.42, 2.9], [0.4, -15.6, 1.48, 0.4],
-      [4.2, -14.8, 1.40, 1.1], [8.0, -14.0, 1.36, 2.2], [11.8, -12.6, 1.32, 1.3],
-      [16.2, -6.4, 1.26, 0.9], [-11.8, -18.2, 1.52, 3.1], [-4.8, -19.0, 1.56, 2.4],
-      [2.6, -19.2, 1.54, 0.9], [10.2, -17.6, 1.48, 1.8],
-    ];
-    pinePlacements.forEach(([tx, tz, sc, ry], idx) => {
-      const tree = placeAsset(pineProto, { x: tx, y: -0.06, z: tz, rotY: ry, scale: sc });
-      tree.rotation.z = ((idx % 5) - 2) * 0.012;
-      tree.rotation.x = (((idx * 3) % 5) - 2) * 0.008;
-      if (tz < -11.5) tree.traverse((o) => { if (o.isMesh) o.castShadow = false; });
-    });
-  });
+  const ready = runBatch(priorityTasks)
+    .then(() => runBatch(secondaryTasks))
+    .then(() => ({
+      loaded: loadedModels,
+      failed: failedModels,
+      total: totalModels,
+      loadedKeys,
+      failedKeys,
+      durationMs: Math.round(performance.now() - loadStart),
+    }));
 
   // ==================== Gentle Romantic Mountain Drizzle & Blue-Hour Mist ====================
   const rainCount = 720;
