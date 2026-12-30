@@ -1128,7 +1128,7 @@ export function buildCampScene(scene, opts = {}) {
 
   // ==================== Luxury Firepit Flames, Sparks & Practical Golden Lights ====================
   const firePos = new THREE.Vector3(-0.2, DECK_TOP_Y + 0.42, 1.15);
-  const fireLight = new THREE.PointLight(0xff9b42, 24, 15.5, 1.45);
+  const fireLight = new THREE.PointLight(0xff9438, 14.5, 13.5, 1.75);
   fireLight.position.set(firePos.x, firePos.y + 0.55, firePos.z);
   fireLight.castShadow = true;
   fireLight.shadow.mapSize.set(512, 512);
@@ -1196,27 +1196,27 @@ export function buildCampScene(scene, opts = {}) {
   );
 
   // Warm Boutique Hotel Interior Lights (Tipi Pavilion, Cozy Bed, Rattan Lamp, Espresso Bar, Safari Suite, Guest RV)
-  const tipiCoreLight = new THREE.PointLight(0xffb868, 29, 17, 1.42);
+  const tipiCoreLight = new THREE.PointLight(0xffa64a, 6.5, 11.5, 1.85);
   tipiCoreLight.position.set(-0.38, 2.55, -2.35);
   scene.add(tipiCoreLight);
 
-  const tipiBedGlow = new THREE.PointLight(0xffc375, 16.5, 8.5, 1.5);
+  const tipiBedGlow = new THREE.PointLight(0xffb562, 3.2, 5.2, 2.0);
   tipiBedGlow.position.set(-0.48, 1.48, -2.42);
   scene.add(tipiBedGlow);
 
-  const tipiLampLight = new THREE.PointLight(0xffcf82, 13.5, 6.8, 1.55);
+  const tipiLampLight = new THREE.PointLight(0xffbe6b, 3.8, 4.6, 2.0);
   tipiLampLight.position.set(0.92, 1.38, -2.08);
   scene.add(tipiLampLight);
 
-  const tipiFrontGlow = new THREE.PointLight(0xffbd66, 14, 12, 1.52);
+  const tipiFrontGlow = new THREE.PointLight(0xffad52, 3.5, 7.5, 1.95);
   tipiFrontGlow.position.set(0.22, 1.68, -0.68);
   scene.add(tipiFrontGlow);
 
-  const barAccentLight = new THREE.PointLight(0xffca78, 15, 8.5, 1.5);
+  const barAccentLight = new THREE.PointLight(0xffbe68, 6.5, 7.0, 1.8);
   barAccentLight.position.set(1.65, 1.95, -1.25);
   scene.add(barAccentLight);
 
-  const safariCoreLight = new THREE.PointLight(0xffb65a, 23, 13, 1.45);
+  const safariCoreLight = new THREE.PointLight(0xffa84c, 9.0, 10.5, 1.75);
   safariCoreLight.position.set(7.05, 2.05, -0.95);
   scene.add(safariCoreLight);
 
@@ -1373,8 +1373,8 @@ export function buildCampScene(scene, opts = {}) {
       mount: (raw) => {
         const tipi = normalizeModel(raw, 6.25, {
           roughnessBoost: 0.08,
-          emissiveHex: 0x5c3614,
-          emissiveIntensity: 0.28,
+          emissiveHex: 0x4a290e,
+          emissiveIntensity: 0.06,
         });
         placeAsset(tipi, { x: -0.45, y: DECK_TOP_Y, z: -2.65, rotY: 0.08 });
       },
@@ -1397,8 +1397,8 @@ export function buildCampScene(scene, opts = {}) {
       mount: (raw) => {
         const safari = normalizeModel(raw, 4.35, {
           roughnessBoost: 0.06,
-          emissiveHex: 0x5a3718,
-          emissiveIntensity: 0.25,
+          emissiveHex: 0x4a290e,
+          emissiveIntensity: 0.07,
         });
         placeAsset(safari, { x: 7.25, y: DECK_TOP_Y, z: -1.15, rotY: -0.34 });
       },
@@ -1409,8 +1409,8 @@ export function buildCampScene(scene, opts = {}) {
       mount: (raw) => {
         const cozyBed = normalizeModel(raw, 1.08, {
           roughnessBoost: 0.08,
-          emissiveHex: 0x452810,
-          emissiveIntensity: 0.22,
+          emissiveHex: 0x3a200a,
+          emissiveIntensity: 0.03,
         });
         placeAsset(cozyBed, { x: -0.68, y: DECK_TOP_Y + 0.15, z: -2.85, rotY: 0.24 });
       },
@@ -1421,8 +1421,8 @@ export function buildCampScene(scene, opts = {}) {
       mount: (raw) => {
         const cozyNook = normalizeModel(raw, 1.28, {
           roughnessBoost: 0.04,
-          emissiveHex: 0x5c3712,
-          emissiveIntensity: 0.28,
+          emissiveHex: 0x4a2a0c,
+          emissiveIntensity: 0.06,
         });
         placeAsset(cozyNook, { x: 0.88, y: DECK_TOP_Y + 0.15, z: -2.18, rotY: -0.45 });
       },
@@ -1632,9 +1632,9 @@ export function buildCampScene(scene, opts = {}) {
 
     // Gentle warm firepit flicker
     const flick = 1 + Math.sin(elapsed * 8.2) * 0.07 + Math.sin(elapsed * 14.1) * 0.04;
-    fireLight.intensity = 23.5 * flick;
-    tipiCoreLight.intensity = 25 + Math.sin(elapsed * 2.1) * 1.1;
-    safariCoreLight.intensity = 23 + Math.cos(elapsed * 1.9) * 1.0;
+    fireLight.intensity = 14.5 * flick;
+    tipiCoreLight.intensity = 6.5 + Math.sin(elapsed * 2.1) * 0.35;
+    safariCoreLight.intensity = 9.0 + Math.cos(elapsed * 1.9) * 0.4;
 
     flames.forEach((f) => {
       const s = f.baseScale * (0.92 + 0.14 * Math.sin(elapsed * 9.5 + f.phase));
@@ -1648,10 +1648,10 @@ export function buildCampScene(scene, opts = {}) {
 
     // Gentle twinkle on interior tipi micro fairy lights & bedside rattan lamp
     tipiFairyBulbs.forEach((fb) => {
-      fb.halo.material.opacity = 0.46 + 0.14 * Math.sin(elapsed * 3.1 + fb.phase);
+      fb.halo.material.opacity = 0.28 + 0.10 * Math.sin(elapsed * 3.1 + fb.phase);
     });
-    tipiBedGlow.intensity = 16.5 + Math.sin(elapsed * 2.6) * 0.8;
-    tipiLampLight.intensity = 13.5 + Math.cos(elapsed * 3.3) * 0.65;
+    tipiBedGlow.intensity = 3.2 + Math.sin(elapsed * 2.6) * 0.2;
+    tipiLampLight.intensity = 3.8 + Math.cos(elapsed * 3.3) * 0.2;
 
     // Wrought-iron lantern candle breath
     ironLanterns.forEach((l, idx) => {
